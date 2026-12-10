@@ -1,6 +1,6 @@
 {
   "name": "rool-launcher",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "description": "A cross-platform Minecraft launcher",
   "main": "dist/main.js",
   "scripts": {
@@ -57,7 +57,8 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Rool Launcher",
-      "deleteAppDataOnUninstall": false
+      "deleteAppDataOnUninstall": false,
+      "allowElevation": false
     },
     "publish": [
       {
