@@ -1,6 +1,6 @@
 {
   "name": "rool-launcher",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "A cross-platform Minecraft launcher",
   "main": "dist/main.js",
   "scripts": {
