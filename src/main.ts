@@ -124,7 +124,7 @@ function defaults(): Config {
   };
 }
 
-const COSMETICS_SERVER = 'https://kiros-laptop.tailce5b04.ts.net'; // the Rool server: the game's cosmetics and the update announcement
+const COSMETICS_SERVER = 'https://yeee.tailce5b04.ts.net'; // the Rool server: the cosmetics the game shows
 let config: Config = defaults();
 function loadConfig() {
   try {
