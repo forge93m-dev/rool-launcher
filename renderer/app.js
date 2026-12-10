@@ -567,7 +567,7 @@ const modIcon = (url, name) =>
 /** An installed mod or pack as a square card: icon, name, details and its switch, update and remove buttons. */
 function installedCard(i, { iconEl, title, sub, note, on, toggleTitle, onToggle, onRemove, update }) {
   return h('div', { class: 'bcard icard' + (on ? '' : ' off'), style: `--i:${Math.min(i, 12)}` },
-    h('div', { class: 'ic-top' }, iconEl, note ? h('em', { class: 'ic-note' }, note) : null),
+    h('div', { class: 'ic-top' }, iconEl, note ? h('em', { class: 'ic-note', title: note }, note) : null),
     h('div', { class: 'ic-text' }, h('b', { title }, title), h('span', { title: sub }, sub)),
     h('div', { class: 'ic-foot' },
       h('div', { class: 'toggle' + (on ? ' on' : ''), role: 'switch', title: toggleTitle, onClick: onToggle }),
@@ -575,6 +575,18 @@ function installedCard(i, { iconEl, title, sub, note, on, toggleTitle, onToggle,
       h('button', { class: 'icon-btn danger', title: 'Remove', onClick: onRemove }, icon('trash'))));
 }
 
+/** The same time, as short as can be (17h, 3d, 2mo), for a crowded card. */
+const sinceShort = (t) => {
+  if (!t) return '';
+  const m = Math.max(1, Math.floor((Date.now() - t) / 60000));
+  if (m < 60) return m + 'm';
+  const hr = Math.floor(m / 60);
+  if (hr < 24) return hr + 'h';
+  const d = Math.floor(hr / 24);
+  if (d < 30) return d + 'd';
+  const mo = Math.floor(d / 30);
+  return mo < 12 ? mo + 'mo' : Math.floor(mo / 12) + 'y';
+};
 const sinceMs = (t) => {
   if (!t) return '';
   const m = Math.max(1, Math.floor((Date.now() - t) / 60000));
@@ -600,7 +612,7 @@ function browseCard(m, i, button) {
       h('div', { class: 'bc-foot' },
         h('span', { title: 'Downloads' }, icon('download'), fmtNum(m.downloads)),
         h('span', { title: 'Followers' }, icon('heart'), fmtNum(m.follows || 0)),
-        h('span', { class: 'bc-time', title: 'Last updated' }, icon('clock'), sinceMs(m.updated)),
+        h('span', { class: 'bc-time', title: 'Last updated ' + sinceMs(m.updated) }, icon('clock'), sinceShort(m.updated)),
         button)));
 }
 
@@ -667,6 +679,7 @@ async function renderResources(kind = 'resourcepack') {
         list.replaceChildren(emptyState('No ' + KIND_LABEL[RES.kind].toLowerCase() + ' yet', 'Browse Modrinth to download one, or put a .zip into the folder.', 'Browse', () => { RES.tab = 'browse'; drawTabs(); drawList(); runSearch(); }));
         return;
       }
+      list.classList.toggle('still', !!list.querySelector('.icard'));
       list.replaceChildren(...st.packs.map((pk, i) => {
         const on = st.active.includes(pk.file);
         return installedCard(i, {
@@ -785,6 +798,7 @@ async function renderMods() {
     if (MODS.tab === 'installed') {
       list.classList.remove('bgrid');
       if (!MODS.installed.length) { list.replaceChildren(h('div', { class: 'vempty' }, 'No mods installed yet.')); return; }
+      list.classList.toggle('still', !!list.querySelector('.icard')); // a redraw (after an update or a switch) must not replay the entrance animation
       list.replaceChildren(...MODS.installed.map((m, i) => installedCard(i, {
         iconEl: modIcon(m.icon, m.title || m.file),
         title: m.title || m.file.replace(/\.jar(\.disabled)?$/, ''),

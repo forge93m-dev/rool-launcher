@@ -918,3 +918,13 @@ main { height: 100%; }
   #page-play .hero-top, #page-play .launch-row, #page-play .progress-wrap, #page-play .console { max-width: min(860px, calc(100% - 760px)); }
   #page-play .play-btn { min-width: 240px; padding: 22px 44px; font-size: 17px; }
 }
+
+/* Installed-mod cards: nothing may be cut off, however long a version or a file name is */
+.still .bcard { animation: none; }
+.icard { aspect-ratio: auto; min-height: 210px; }
+.ic-note { display: block; max-width: 100%; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ic-foot { flex-wrap: wrap; row-gap: 8px; }
+
+/* Buttons never shrink below their text, and a card shows only the tags that fit whole (no half-cut tag) */
+.btn { flex-shrink: 0; white-space: nowrap; }
+.bc-tags { flex-wrap: wrap; max-height: 26px; overflow: hidden; }
