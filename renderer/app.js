@@ -557,6 +557,35 @@ function profileModal(existing) {
   setTimeout(() => name.focus(), 120);
 }
 
+/**
+ * Keeps the cards of a result list between redraws. A card is only built again when its state (the sig) changed, and the
+ * list only touches the cards that differ, so a new batch of results or one install does not make every card blink.
+ */
+function reuseCards(store, entries) {
+  const next = new Map();
+  const els = entries.map((e) => {
+    const old = store.get(e.key);
+    const el = old && old.sig === e.sig ? old.el : e.make();
+    next.set(e.key, { sig: e.sig, el });
+    return el;
+  });
+  store.clear();
+  next.forEach((v, k) => store.set(k, v));
+  return els;
+}
+function reconcileList(list, els) {
+  const cur = [...list.children];
+  els.forEach((el, i) => {
+    const c = cur[i];
+    if (c === el) return;
+    if (c) {
+      if (c.classList.contains('bcard')) el.classList.add('nofade'); // a card that changes state must not fade in again
+      c.replaceWith(el);
+    } else list.append(el);
+  });
+  for (let i = els.length; i < cur.length; i++) cur[i].remove();
+}
+
 /** The end of a result list. When it scrolls near the screen the next batch loads by itself, so the list never ends. */
 function endlessEnd(load) {
   const el = h('div', { class: 'bc-more bc-end' }, h('span', { class: 'spinner sm' }));
@@ -716,14 +745,15 @@ async function renderResources(kind = 'resourcepack') {
       return;
     }
     if (!RES.results.length) { list.replaceChildren(h('div', { class: 'vempty' }, RES.query ? 'Nothing found. Try “Show all versions”.' : 'Nothing to show.')); return; }
-    const cards = RES.results.map((m, i) => {
+    const cards = reuseCards(RES.cardStore || (RES.cardStore = new Map()), RES.results.map((m, i) => {
       const key = RES.kind + m.id;
       const done = RES.done.has(key);
       const busy = RES.busy.has(key);
-      return browseCard(m, i, h('button', { class: 'btn sm' + (done ? '' : ' primary'), disabled: busy || done, onClick: () => installPack(m, key) }, busy ? h('span', { class: 'spinner sm' }) : null, done ? 'Downloaded ✓' : busy ? 'Downloading' : 'Download'));
-    });
+      return { key, sig: `${done}|${busy}`, make: () => browseCard(m, i, h('button', { class: 'btn sm' + (done ? '' : ' primary'), disabled: busy || done, onClick: () => installPack(m, key) }, busy ? h('span', { class: 'spinner sm' }) : null, done ? 'Downloaded ✓' : busy ? 'Downloading' : 'Download')) };
+    }));
     if (RES.results.length < RES.total) cards.push(endlessEnd(() => runSearch(true)));
-    list.replaceChildren(...cards);
+    list.classList.remove('still');
+    reconcileList(list, cards);
     list.classList.add('bgrid');
   };
 
@@ -830,13 +860,14 @@ async function renderMods() {
       return;
     }
     if (!MODS.results.length) { list.replaceChildren(h('div', { class: 'vempty' }, MODS.query ? 'No mods found for this version.' : 'Nothing to show.')); return; }
-    const cards = MODS.results.map((m, i) => {
+    const cards = reuseCards(MODS.cardStore || (MODS.cardStore = new Map()), MODS.results.map((m, i) => {
       const done = MODS.done.has(m.id);
       const busy = MODS.busy.has(m.id);
-      return browseCard(m, i, h('button', { class: 'btn sm' + (done ? '' : ' primary'), disabled: busy || done, onClick: () => installMod(m) }, busy ? h('span', { class: 'spinner sm' }) : null, done ? 'Installed ✓' : busy ? 'Installing' : 'Install'));
-    });
+      return { key: m.id, sig: `${done}|${busy}`, make: () => browseCard(m, i, h('button', { class: 'btn sm' + (done ? '' : ' primary'), disabled: busy || done, onClick: () => installMod(m) }, busy ? h('span', { class: 'spinner sm' }) : null, done ? 'Installed ✓' : busy ? 'Installing' : 'Install')) };
+    }));
     if (MODS.results.length < MODS.total) cards.push(endlessEnd(() => runSearch(true)));
-    list.replaceChildren(...cards);
+    list.classList.remove('still');
+    reconcileList(list, cards);
     list.classList.add('bgrid');
   };
 
@@ -1257,21 +1288,25 @@ function renderPacks() {
     PACKS.ui = null;
     if (PACKS.error) { list.replaceChildren(h('div', { class: 'vempty' }, PACKS.error)); return; }
     if (!PACKS.results.length) { list.classList.remove('bgrid'); list.replaceChildren(h('div', { class: 'vempty' }, PACKS.seq ? 'No modpacks found.' : skeletons(6, 'list'))); return; }
-    const cards = PACKS.results.map((m, i) => {
+    const cards = reuseCards(PACKS.cardStore || (PACKS.cardStore = new Map()), PACKS.results.map((m, i) => {
       const busy = PACKS.busy === m.id;
-      let bar = null;
-      let label = null;
-      if (busy) {
-        bar = h('i', { style: 'width:0%' });
-        label = h('span', { class: 'ping wait' }, 'Starting…');
-        PACKS.ui = { bar, label };
-      }
-      const card = browseCard(m, i, h('button', { class: 'btn sm primary', disabled: !!PACKS.busy, onClick: () => install(m) }, busy ? h('span', { class: 'spinner sm' }) : null, busy ? 'Installing' : 'Install'));
-      if (busy) card.querySelector('.bc-body').append(h('div', { class: 'bar', style: 'height:6px' }, bar), label);
-      return card;
-    });
+      const make = () => {
+        let bar = null;
+        let label = null;
+        if (busy) {
+          bar = h('i', { style: 'width:0%' });
+          label = h('span', { class: 'ping wait' }, 'Starting…');
+          PACKS.ui = { bar, label };
+        }
+        const card = browseCard(m, i, h('button', { class: 'btn sm primary', disabled: !!PACKS.busy, onClick: () => install(m) }, busy ? h('span', { class: 'spinner sm' }) : null, busy ? 'Installing' : 'Install'));
+        if (busy) card.querySelector('.bc-body').append(h('div', { class: 'bar', style: 'height:6px' }, bar), label);
+        return card;
+      };
+      return { key: m.id, sig: busy ? 'busy' + Math.random() : 'idle|' + !!PACKS.busy, make };
+    }));
     if (PACKS.results.length < PACKS.total) cards.push(endlessEnd(() => { if (!PACKS.busy) run(true); }));
-    list.replaceChildren(...cards);
+    list.classList.remove('still');
+    reconcileList(list, cards);
     list.classList.add('bgrid');
   };
 

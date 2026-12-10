@@ -929,3 +929,4 @@ main { height: 100%; }
 .btn { flex-shrink: 0; white-space: nowrap; }
 .bc-tags { flex-wrap: wrap; max-height: 26px; overflow: hidden; }
 .bc-end { display: grid; place-items: center; min-height: 64px; aspect-ratio: auto; border: 0; background: none; box-shadow: none; }
+.bcard.nofade { animation: none; }
