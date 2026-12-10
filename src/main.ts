@@ -79,7 +79,7 @@ interface Config {
 function useStableDataFolder() {
   if (process.platform !== 'win32') return;
   const legacy = app.getPath('userData');
-  const stable = path.join(os.homedir(), '.rool-launcher');
+  const stable = process.env.ROOL_DATA_DIR || path.join(os.homedir(), '.rool-launcher'); // the variable lets tests run beside a launcher that is already open
   app.setPath('userData', stable);
   try {
     if (!fs.existsSync(path.join(legacy, 'config.json')) || fs.existsSync(path.join(stable, 'config.json'))) return;

@@ -361,7 +361,7 @@ input[type=range]::-webkit-slider-thumb:active { cursor: grabbing; transform: sc
 @keyframes idle-b { 0%, 100% { transform: rotateX(-2deg); } 50% { transform: rotateX(2deg); } }
 @keyframes swing-a { 0%, 100% { transform: rotateX(26deg); } 50% { transform: rotateX(-26deg); } }
 @keyframes swing-b { 0%, 100% { transform: rotateX(-26deg); } 50% { transform: rotateX(26deg); } }
-@media (max-width: 1000px) { .stage { display: none; } .hero-top, .launch-row, .progress-wrap, .console { max-width: none; } }
+@media (max-width: 1000px) { .hero-top, .launch-row, .progress-wrap, .console { max-width: none; } }
 @media (prefers-reduced-motion: reduce) { .swing-a, .swing-b { animation: none !important; } }
 
 /* ---------------------------------------------------------- skin library */
@@ -455,7 +455,7 @@ input[type=range]::-webkit-slider-thumb:active { cursor: grabbing; transform: sc
 /* server version chip and the update banner */
 .ver-chip { color: var(--muted); }
 .ver-chip.warn { color: #f1c40f; }
-#update-banner { position: fixed; left: 50%; top: 44px; transform: translateX(-50%); z-index: 70; display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 16px; border-radius: 14px; background: var(--panel-2); border: 1px solid hsl(var(--accent-h) 70% 50% / 0.5); box-shadow: 0 14px 40px -12px rgba(0,0,0,0.7); font-size: 13px; animation: rise 0.45s var(--ease) both; max-width: min(640px, calc(100vw - 32px)); }
+#update-banner { position: fixed; left: 76px; right: 150px; margin: 0 auto; width: fit-content; top: 44px; z-index: 70; display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 16px; border-radius: 14px; background: var(--panel-2); border: 1px solid hsl(var(--accent-h) 70% 50% / 0.5); box-shadow: 0 14px 40px -12px rgba(0,0,0,0.7); font-size: 13px; animation: rise 0.45s var(--ease) both; max-width: min(640px, calc(100vw - 240px)); }
 #update-banner span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .cape-thumb.wide { width: 128px; height: 64px; margin-bottom: 14px; margin-top: 16px; }
@@ -621,7 +621,7 @@ main { height: 100%; }
 .toast, #update-banner { border-radius: 12px; }
 #update-banner { top: 66px; }
 @media (max-width: 1100px) { .user-meta { display: none; } #topbar { gap: 16px; } #nav button { padding: 0 11px; } }
-@media (max-width: 1000px) { .stage { display: none; } .hero-top, .launch-row, .progress-wrap, .console { max-width: none; } }
+@media (max-width: 1000px) { .hero-top, .launch-row, .progress-wrap, .console { max-width: none; } }
 .mods-bar .seg { width: 440px; }
 .starter-card { display: flex; flex-direction: column; align-items: flex-start; }
 .starter-card .btn { margin-top: auto; }
@@ -652,7 +652,7 @@ main { height: 100%; }
 .profiles .card.new .plus { width: 40px; height: 40px; border-radius: 10px; border: 1px dashed rgba(255,255,255,0.18); background: transparent; }
 .profiles .card.new b { font-size: 14px; }
 .hero { min-height: 340px; }
-@media (max-width: 1100px) { #page-play { grid-template-columns: 250px minmax(0, 1fr); } .stage { display: none; } .hero-top, .launch-row, .progress-wrap, .console { max-width: none; } }
+@media (max-width: 1100px) { #page-play { grid-template-columns: 250px minmax(0, 1fr); } .hero-top, .launch-row, .progress-wrap, .console { max-width: none; } }
 
 /* ======================================================================
    Layout A: a slim icon rail on the left, a full-height Play hero with the
@@ -694,7 +694,7 @@ main { height: 100%; }
 #page-play > .profiles { display: none; position: absolute; left: 64px; bottom: 140px; width: 360px; max-height: 56vh; overflow-y: auto; margin: 0; z-index: 30; padding: 12px; border-radius: 16px; background: #12151c; border: 1px solid var(--line); box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.8); }
 #page-play > .profiles.open { display: block; }
 #page-play > .servers { margin: 0 auto; max-width: 1000px; padding: 36px 36px 40px; }
-@media (max-width: 1000px) { #page-play .stage { display: none; } #page-play .hero-top, #page-play .launch-row, #page-play .progress-wrap, #page-play .console { max-width: none; } }
+@media (max-width: 1000px) { #page-play #page-play .hero-top, #page-play .launch-row, #page-play .progress-wrap, #page-play .console { max-width: none; } }
 
 /* Rail slides open on hover and shows the tab names (overlays the page, nothing shifts) */
 #topbar { overflow: hidden; z-index: 70; transition: width 0.25s var(--ease), box-shadow 0.25s; align-items: stretch; padding-left: 0; padding-right: 0; }
@@ -902,3 +902,7 @@ main { height: 100%; }
 .bundle-row b { font-size: 13.5px; }
 .bundle-row span { color: var(--muted); font-size: 12px; }
 .bundle-row .toggle { flex: none; }
+
+/* A small window: the skin stays, smaller and further right, and the text makes room for it */
+@media (max-width: 1100px) { #page-play { overflow-x: clip; } #page-play .stage { right: 24px; width: 250px; } #page-play .stage::before { width: 240px; height: 240px; } #page-play .stage::after { width: 150px; height: 150px; } #page-play .hero-top, #page-play .launch-row, #page-play .progress-wrap, #page-play .console { max-width: calc(100% - 270px); } #page-play > .hero { padding: 0 40px 48px; } }
+@media (max-width: 1000px) { #page-play .stage { right: 8px; width: 200px; } #page-play .hero-top, #page-play .launch-row, #page-play .progress-wrap, #page-play .console { max-width: calc(100% - 210px); } #page-play .stage::before { width: 200px; height: 200px; } #page-play .stage::after { width: 130px; height: 130px; } #update-banner { top: 14px; right: 150px; } }
