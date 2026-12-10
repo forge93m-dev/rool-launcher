@@ -1,0 +1,72 @@
+{
+  "name": "rool-launcher",
+  "version": "0.1.0",
+  "description": "A cross-platform Minecraft launcher",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "tsc && electron .",
+    "dist": "tsc && electron-builder",
+    "build:client": "node scripts/build-client.js",
+    "test": "tsc && node --test test/*.test.js",
+    "bump:minecraft": "node scripts/bump-minecraft.js",
+    "check:game": "node scripts/game-check.js"
+  },
+  "build": {
+    "appId": "dev.rool.launcher",
+    "productName": "Rool Launcher",
+    "files": [
+      "dist/**",
+      "renderer/**",
+      "client/rool-client*.jar",
+      "build/icon.png"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "artifactName": "Rool-Launcher-Setup-${version}.${ext}"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.games",
+      "icon": "build/icon.png"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "icon": "build/icon.png"
+    },
+    "directories": {
+      "output": "release"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Rool Launcher",
+      "deleteAppDataOnUninstall": false
+    }
+  },
+  "devDependencies": {
+    "@types/adm-zip": "^0.5.8",
+    "@types/node": "^26.6.6",
+    "electron": "^45.2.1",
+    "electron-builder": "^26.18.0",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "adm-zip": "^0.6.1"
+  }
+}

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rool Client Feather-style menus</title>
+<style>
+  :root { --bg:#0a0c10; --glass:rgba(14,16,22,.62); --line:rgba(255,255,255,.14); --text:#eef1f6; --muted:#aab2c0; --accent:#2cdd85; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.4 "Segoe UI",system-ui,sans-serif; padding:28px 20px 60px; }
+  h1 { font-size:22px; margin:0 0 4px; } p.lead { color:var(--muted); margin:0 0 24px; max-width:640px; }
+  h2 { font-size:15px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:30px 0 14px; }
+  .row { display:grid; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); gap:20px; }
+  .opt > b.tag { display:inline-block; background:var(--accent); color:#06140d; border-radius:99px; padding:1px 10px; font-size:12px; margin-right:8px; }
+  .opt > span { display:block; margin:8px 2px 0; color:var(--muted); font-size:13px; }
+  .scr { position:relative; aspect-ratio:16/9; border-radius:14px; overflow:hidden; border:1px solid var(--line); margin-top:8px;
+    background:
+      radial-gradient(60% 40% at 78% 8%, rgba(255,255,255,.55), transparent 60%),
+      linear-gradient(#8cc1f5 0 50%, #6aa143 50% 66%, #4f7d33 66% 100%);
+    filter:saturate(.95); }
+  .scr::after { content:""; position:absolute; inset:0; background:rgba(10,12,16,.28); backdrop-filter:blur(2px); }
+  .scr > * { position:absolute; z-index:1; }
+  .logo { left:0; right:0; text-align:center; font-weight:800; letter-spacing:.03em; font-size:24px; text-shadow:0 3px 14px rgba(0,0,0,.4); }
+  .logo i { font-style:normal; color:var(--accent); }
+  .btn { display:flex; align-items:center; justify-content:center; height:22px; border-radius:99px; background:var(--glass); border:1px solid var(--line); backdrop-filter:blur(6px); font-size:10px; }
+  .btn.hot { background:rgba(44,221,133,.22); border-color:rgba(44,221,133,.7); box-shadow:0 0 14px rgba(44,221,133,.25); }
+  .col { display:grid; gap:6px; }
+  .icons { left:0; right:0; bottom:7%; display:flex; justify-content:center; gap:8px; }
+  .ic { width:22px; height:22px; border-radius:50%; background:var(--glass); border:1px solid var(--line); display:grid; place-items:center; font-size:9px; backdrop-filter:blur(6px); }
+  .dock { left:50%; transform:translateX(-50%); bottom:5%; display:flex; gap:6px; padding:5px 8px; border-radius:99px; background:var(--glass); border:1px solid var(--line); backdrop-filter:blur(8px); }
+  .dock .ic { background:transparent; border:0; } .dock .ic.on { background:rgba(44,221,133,.22); }
+  .tiny { font-size:8px; color:var(--muted); }
+  /* main A */
+  .m1 .logo { top:12%; } .m1 .col { left:31%; right:31%; top:36%; } .m1 .row2 { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .m1 .ver { left:8px; bottom:6px; } .m1 .acct { right:8px; top:8px; display:flex; align-items:center; gap:6px; padding:3px 8px 3px 3px; border-radius:99px; background:var(--glass); border:1px solid var(--line); font-size:9px; }
+  .m1 .acct i { width:16px; height:16px; border-radius:50%; background:var(--accent); display:block; }
+  /* main B: wide buttons, world card */
+  .m2 .logo { top:9%; font-size:22px; } .m2 .col { left:24%; right:24%; top:30%; }
+  .m2 .big { height:30px; font-size:11px; justify-content:space-between; padding:0 14px; } .m2 .big small { color:var(--muted); font-size:8px; }
+  .m2 .row2 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; }
+  /* pause A */
+  .p1 .logo { top:9%; font-size:15px; } .p1 .col { left:31%; right:31%; top:25%; } .p1 .row2 { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .p1 .tag2 { right:8px; top:8px; }
+  /* pause B */
+  .p2 .logo { top:9%; font-size:15px; } .p2 .col { left:26%; right:26%; top:24%; }
+  .p2 .row2 { display:grid; grid-template-columns:1fr 1fr; gap:6px; } .p2 .stats { left:26%; right:26%; bottom:20%; display:flex; justify-content:space-between; font-size:9px; color:var(--muted); }
+  .note { margin-top:30px; color:var(--muted); max-width:640px; }
+</style>
+</head>
+<body>
+<h1>Rool Client menus, Feather style</h1>
+<p class="lead">The familiar vanilla positions, but smooth and rounded, with a blurred world behind and a small icon bar at the bottom. Two versions of each screen. Tell me A or B for each, and anything to change.</p>
+
+<h2>Main menu</h2>
+<div class="row">
+  <div class="opt"><b class="tag">A</b><b>Classic stack</b>
+    <div class="scr m1">
+      <div class="logo">Rool<i>Client</i></div>
+      <div class="acct"><i></i>Player</div>
+      <div class="col"><div class="btn hot">Singleplayer</div><div class="btn">Multiplayer</div><div class="btn">Rool Menu</div><div class="row2"><div class="btn">Options</div><div class="btn">Quit</div></div></div>
+      <div class="icons"><div class="ic">🌐</div><div class="ic">♿</div><div class="ic">🖼</div></div>
+      <div class="tiny ver">Minecraft 26.3</div>
+    </div>
+    <span>Like vanilla, but rounded and glassy. Your name shows top right, language and accessibility sit as small round buttons below.</span></div>
+  <div class="opt"><b class="tag">B</b><b>Wide buttons + dock</b>
+    <div class="scr m2">
+      <div class="logo">Rool<i>Client</i></div>
+      <div class="col"><div class="btn big hot"><span>Singleplayer</span><small>New World · 2h ago</small></div><div class="btn big"><span>Multiplayer</span><small>3 servers</small></div><div class="row2"><div class="btn">Rool Menu</div><div class="btn">Options</div><div class="btn">Quit</div></div></div>
+      <div class="dock"><div class="ic on">⌂</div><div class="ic">🖼</div><div class="ic">🌐</div><div class="ic">♿</div></div>
+    </div>
+    <span>Wider buttons that show your last world and server count, and a floating dock at the bottom for the small stuff.</span></div>
+</div>
+
+<h2>Pause menu</h2>
+<div class="row">
+  <div class="opt"><b class="tag">A</b><b>Classic stack</b>
+    <div class="scr p1">
+      <div class="logo">Game menu</div>
+      <div class="col"><div class="btn hot">Back to game</div><div class="row2"><div class="btn">Advancements</div><div class="btn">Statistics</div></div><div class="btn">Rool Menu</div><div class="row2"><div class="btn">Options</div><div class="btn">Open to LAN</div></div><div class="btn">Save and quit</div></div>
+    </div>
+    <span>Same buttons as vanilla in the same places, with the world dimmed and blurred behind.</span></div>
+  <div class="opt"><b class="tag">B</b><b>With quick info</b>
+    <div class="scr p2">
+      <div class="logo">Game menu</div>
+      <div class="col"><div class="btn hot">Back to game</div><div class="row2"><div class="btn">Options</div><div class="btn">Rool Menu</div></div><div class="btn">Save and quit</div></div>
+      <div class="stats"><span>Play time 2h 14m</span><span>356, 85, -543</span><span>Day 12</span></div>
+      <div class="dock"><div class="ic">🏆</div><div class="ic">📊</div><div class="ic">🖼</div><div class="ic">🔗</div></div>
+    </div>
+    <span>Fewer big buttons. Advancements, statistics, screenshots and Open to LAN move to the dock, with a line of quick info above it.</span></div>
+</div>
+<p class="note">Flat mockups. In the game the buttons grow slightly on hover, glow green when selected, and the screen fades in.</p>
+</body>
+</html>

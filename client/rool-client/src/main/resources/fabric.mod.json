@@ -1,0 +1,33 @@
+{
+	"schemaVersion": 1,
+	"id": "roolclient",
+	"version": "${version}",
+	"name": "Rool Client",
+	"description": "The in-game client for Rool Launcher: zoom, toggle sprint, toggle sneak and an in-game menu.",
+	"authors": [
+		"Rool Launcher"
+	],
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"dev.rool.client.RoolClient"
+		]
+	},
+	"mixins": [
+		{
+			"config": "roolclient.client.mixins.json",
+			"environment": "client"
+		},
+		{
+			"config": "roolclient.compat.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "${minecraft}",
+		"java": ">=${java}",
+		"fabric-api": "*"
+	}
+}

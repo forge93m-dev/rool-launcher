@@ -1,0 +1,19 @@
+{
+	"required": true,
+	"package": "dev.rool.client.compat.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"ScreenFireMixin",
+		"HeldItemMixin",
+		"SliderSkinMixin",
+		"EditBoxSkinMixin",
+		"HudOverlayMixin",
+		"CubeAccessor",
+		"BlockOutlineMixin",
+		"LookMixin",
+		"NameSizeMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

@@ -1,0 +1,205 @@
+plugins {
+	// Minecraft 26.x is not obfuscated (fabric-loom); 1.21.x and older are (fabric-loom-remap, with Mojang's names).
+	id 'net.fabricmc.fabric-loom' version "${loom_version}" apply false
+	id 'net.fabricmc.fabric-loom-remap' version "${loom_version}" apply false
+	id 'maven-publish'
+}
+
+repositories {
+	// Add repositories to retrieve artifacts from in here.
+	// You should only use this when depending on other mods because
+	// Loom adds the essential maven repositories to download Minecraft and libraries from automatically.
+	// See https://docs.gradle.org/current/userguide/declaring_repositories.html
+	// for more information about repositories.
+}
+
+// One source tree, several Minecraft versions. Code in src/client is shared; src/compat/<variant> holds the few classes that
+// differ between versions (Compat.java and some mixins). Build one with:  gradlew build -Pmc=26.2   (default: minecraft_version)
+apply from: 'legacy.gradle'
+def legacyRulesFn = ext.legacyRules
+def legacyRules11Fn = ext.legacyRules11
+def legacyRules10Fn = ext.legacyRules10
+def targets = [
+	'1.21.4': [api: '0.119.4+1.21.4', compat: 'v1_21_4', mod: '~1.21.4', java: 21, obf: true, oldGui: true, rl: true, legacy: true, replaces: ['**/mixin/ButtonSkinMixin.java', '**/mixin/ScreenBackgroundMixin.java', '**/mixin/ScreenInvoker.java']],
+	'1.21.1': [api: '0.116.19+1.21.1', compat: 'v1_21_1', mod: '~1.21.1', java: 21, obf: true, oldGui: true, rl: true, legacy: true, pre212: true, replaces: ['**/mixin/ButtonSkinMixin.java', '**/mixin/ScreenBackgroundMixin.java', '**/mixin/ScreenInvoker.java', '**/CosmeticLayer.java', '**/mixin/AvatarRenderStateMixin.java', '**/mixin/AvatarRendererMixin.java', '**/mixin/OwnNameMixin.java']],
+	'1.21.11': [api: '0.141.7+1.21.11', compat: 'v1_21_11', mod: '~1.21.11', java: 21, obf: true, oldGui: true],
+	'1.21.10': [api: '0.138.4+1.21.10', compat: 'v1_21_10', mod: '>=1.21.9 <=1.21.10', java: 21, obf: true, oldGui: true, rl: true, mid: true, replaces: ['**/mixin/ButtonSkinMixin.java']],
+	'26.4': [api: '0.169.3+26.4', compat: 'v26_4', mod: '~26.4', java: 25, newGui: true],
+	'26.3': [api: '0.165.0+26.3', compat: 'v26_3', mod: '~26.3', java: 25],
+	'26.2': [api: '0.161.0+26.2', compat: 'v26_2', mod: '~26.2', java: 25],
+	'26.1': [api: '0.155.3+26.1.2', compat: 'v26_1', mod: '~26.1', java: 25],
+]
+def mcVersion = (findProperty('mc') ?: project.minecraft_version) as String
+def target = targets[mcVersion]
+if (target == null) {
+	throw new GradleException("Rool Client has no build for Minecraft ${mcVersion}. Known: ${targets.keySet()}")
+}
+apply plugin: (target.obf ? 'net.fabricmc.fabric-loom-remap' : 'net.fabricmc.fabric-loom')
+base.archivesName = "rool-client-mc${mcVersion}"
+layout.buildDirectory = layout.projectDirectory.dir("build/mc${mcVersion}")
+
+loom {
+	splitEnvironmentSourceSets()
+
+	mods {
+		"roolclient" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+// splitEnvironmentSourceSets (above) creates the client source set; the variant's folders are added to it
+// Minecraft 26.4 removed the mouse and tick arguments from every render method. The shared code is written the 26.1-26.3 way, so for
+// 26.4 a copy is made with those declarations and calls rewritten (see rewriteGui below).
+if (target.newGui || target.oldGui) {
+	def rewritten = layout.buildDirectory.dir("rewritten-client")
+	def rewriteGui = tasks.register('rewriteGui', Sync) {
+		from('src/client/java')
+		into(rewritten)
+		inputs.property('rewriteVersion', 31) // bump when the rewrite rules below change
+		if (target.replaces) exclude(target.replaces)
+		filter { String line ->
+			if (target.oldGui) {
+				// 1.21.x: Mojang's names from before 26.1 (the 26.x names are what the shared code uses)
+				line = line.replaceAll(/\bGuiGraphicsExtractor\b/, 'GuiGraphics')
+				if (target.rl) line = line.replaceAll(/\bIdentifier\b/, 'ResourceLocation')
+				if (target.mid) line = legacyRules10Fn(line)
+				if (target.legacy) line = legacyRulesFn(line)
+				if (target.pre212) line = legacyRules11Fn(line)
+				line = line.replace('"alignWithEntity"', '"setup"')
+				if (line.contains('Lnet/minecraft/world/entity/Avatar;') || line.contains('PlayerRenderState;F)V')) return line
+				line = line.replaceAll(/\bextractWidgetRenderState\b/, 'renderWidget').replaceAll(/\bextractRenderState\b/, 'render').replaceAll(/\bextractBackground\b/, 'renderBackground')
+				line = line.replaceAll(/\bextract(BlurredBackground|Panorama|DefaultSprite|TextureOverlay|Vignette|PortalOverlay|SpyglassOverlay|MenuBackground|TransparentBackground)\b/, 'render$1')
+				line = line.replace('keymapping.v1.KeyMappingHelper', 'keybinding.v1.KeyBindingHelper').replace('KeyMappingHelper.registerKeyMapping', 'KeyBindingHelper.registerKeyBinding').replace('KeyMappingHelper', 'KeyBindingHelper')
+				line = line.replaceAll(/\bg\.text\(/, 'g.drawString(').replaceAll(/\bg\.item\(/, 'g.renderItem(')
+				line = line.replace('Screens.getWidgets(', 'Screens.getButtons(').replace('.addClientSystemMessage(', '.addMessage(').replace('getDefaultClockTime()', 'getDayTime()')
+				line = line.replaceAll(/sendOverlayMessage\((.*)\);/, 'displayClientMessage($1, true);')
+				line = line.replace('ScreenEvents.afterExtract(', 'ScreenEvents.afterRender(').replace('CharacterEvent(text.charAt(i))', 'CharacterEvent(text.charAt(i), 0)')
+				return line
+			}
+			// public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float pt) {   ->   one argument, values read from g
+			line = line.replaceAll(/(public|protected) void (extract\w+)\(GuiGraphicsExtractor (\w+), int (\w+), int (\w+), float (\w+)\) \{/,
+				'$1 void $2(GuiGraphicsExtractor $3) { int $4 = $3.mouseX(); int $5 = $3.mouseY(); float $6 = $3.partialTicks();')
+			// a settings screen drawn inside the Rool menu gets shifted mouse values; there is no way to pass those now, so it is drawn without a mouse
+			line = line.replaceAll(/embedded\.extractRenderState\(g, [^;]*\);/, 'g.extractWithoutMouse(() -> embedded.extractRenderState(g));')
+			// x.extractRenderState(g, a, b, c);   ->   x.extractRenderState(g);
+			line = line.replaceAll(/\.(extractRenderState|extractBackground)\((\w+), .*, (?:partialTick|dt|delta)\)/, '.$1($2)')
+			// Fabric API: the screen event and the HUD element lost their extra arguments too
+			if (line.contains('afterExtract(')) {
+				line = line.replaceAll(/\((\w+), (\w+), (\w+), (\w+), (\w+)\) -> \{/, '($1, $2) -> { int $3 = $2.mouseX(); int $4 = $2.mouseY(); float $5 = $2.partialTicks();')
+			}
+			// mixin handlers for those render methods lose the same arguments
+			if (line.contains('roolclient$tint(') || line.contains('roolclient$soften(')) {
+				line = line.replace('float partialTick, CallbackInfo', 'CallbackInfo').replace('int mx, int my, ', '')
+			}
+			if (line.contains('HudElementRegistry')) {
+				line = line.replace('(graphics, delta) ->', 'graphics ->')
+			}
+			return line
+		}
+	}
+	if (target.oldGui) {
+		rewriteGui.configure {
+			// before 26.1 the field of view is worked out by the game renderer, and the logo has its own method name
+			filesMatching('**/CameraMixin.java') {
+				filter { String l ->
+					l = l.replace('import net.minecraft.client.Camera;', 'import net.minecraft.client.Camera; import net.minecraft.client.renderer.GameRenderer;')
+					l = l.replace('@Mixin(Camera.class)', '@Mixin(GameRenderer.class)').replace('"calculateFov"', '"getFov"')
+					l = l.replace('roolclient$zoom(float partialTick,', 'roolclient$zoom(Camera camera, float partialTick, boolean useFov,')
+					return l
+				}
+			}
+			filesMatching('**/LogoRendererMixin.java') {
+				filter { String l -> l.replace('"render"', '"renderLogo"') }
+			}
+		}
+	}
+	sourceSets.client.java.setSrcDirs([rewritten, "src/compat/${target.compat}/java"])
+	tasks.configureEach { t -> if (t.name != 'rewriteGui' && (t.name.startsWith('compile') || t.name.toLowerCase().contains('sourcesjar') || t.name == 'processClientResources')) t.dependsOn rewriteGui }
+} else {
+	sourceSets.client.java.srcDir "src/compat/${target.compat}/java"
+}
+sourceSets.client.resources.srcDir "src/compat/${target.compat}/resources"
+
+dependencies {
+	// To change the versions see the gradle.properties file
+	minecraft "com.mojang:minecraft:${mcVersion}"
+	if (target.obf) {
+		mappings loom.officialMojangMappings()
+	}
+	add(target.obf ? "modImplementation" : "implementation", "net.fabricmc:fabric-loader:${project.loader_version}")
+
+	// Fabric API. This is technically optional, but you probably want it anyway.
+	add(target.obf ? "modImplementation" : "implementation", "net.fabricmc.fabric-api:fabric-api:${target.api}")
+}
+
+processResources {
+	def version = project.version
+	inputs.property "version", version
+	inputs.property "minecraft", target.mod
+	inputs.property "java", target.java
+
+	filesMatching("fabric.mod.json") {
+		expand "version": version, "minecraft": target.mod, "java": target.java
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = target.java
+	it.options.compilerArgs << '-Xmaxerrs' << '5000'
+}
+
+java {
+	// Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
+	// if it is present.
+	// If you remove this line, sources will not be generated.
+	withSourcesJar()
+
+	sourceCompatibility = JavaVersion.toVersion(target.java)
+	targetCompatibility = JavaVersion.toVersion(target.java)
+}
+
+jar {
+	def projectName = project.name
+	inputs.property "projectName", projectName
+
+	from("LICENSE") {
+		rename { "${it}_$projectName"}
+	}
+}
+
+// configure the maven publication
+publishing {
+	publications {
+		create("mavenJava", MavenPublication) {
+			from components.java
+		}
+	}
+
+	// See https://docs.gradle.org/current/userguide/publishing_maven.html for information on how to set up publishing.
+	repositories {
+		// Add repositories to publish to here.
+		// Notice: This block does NOT have the same function as the block in the top level.
+		// The repositories here will be used for publishing your artifact, not for
+		// retrieving dependencies.
+	}
+}
+
+// The mixin configs name the Java level they were written for; use the one of this Minecraft version
+tasks.matching { it.name == 'processClientResources' }.configureEach { t ->
+	if (target.legacy) {
+		// this version reads post effects in the older format; its own copies come from the variant folder
+		t.eachFile { f ->
+			if (f.file.path.replace(File.separatorChar, (char) '/').contains('/src/client/resources/') && (f.path.startsWith('assets/roolclient/post_effect/') || f.path.startsWith('assets/roolclient/shaders/post/'))) {
+				f.exclude()
+			}
+		}
+	}
+	t.inputs.property "javaLevel", target.java
+	t.filesMatching('*.mixins.json') { f ->
+		f.filter { String l -> l.replace('JAVA_25', "JAVA_${target.java}".toString()) }
+	}
+}
+
+tasks.matching { it.name == 'sourcesJar' }.configureEach { it.duplicatesStrategy = DuplicatesStrategy.EXCLUDE }

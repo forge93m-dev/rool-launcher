@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rool Client menu layouts</title>
+<style>
+  :root { --bg:#0a0c10; --panel:rgba(16,18,24,.82); --line:rgba(255,255,255,.1); --text:#eef1f6; --muted:#8b93a3; --accent:#2cdd85; --accent2:#35d3e0; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.4 "Segoe UI",system-ui,sans-serif; padding:28px 20px 60px; }
+  h1 { font-size:22px; margin:0 0 4px; } p.lead { color:var(--muted); margin:0 0 28px; max-width:640px; }
+  h2 { font-size:15px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin:34px 0 14px; }
+  .row { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:18px; }
+  .opt b.tag { display:inline-block; background:var(--accent); color:#06140d; border-radius:99px; padding:1px 10px; font-size:12px; margin-right:8px; }
+  .opt > span { display:block; margin:8px 2px 0; color:var(--muted); font-size:13px; }
+  .scr { position:relative; aspect-ratio:16/9; border-radius:14px; overflow:hidden; border:1px solid var(--line);
+    background: linear-gradient(#7fb6f0 0 46%, #5b8f3a 46% 62%, #4a7a30 62% 100%); }
+  .scr::before { content:""; position:absolute; inset:0; background:radial-gradient(120% 80% at 70% 0, rgba(255,255,255,.18), transparent 60%), linear-gradient(rgba(10,12,16,.35), rgba(10,12,16,.55)); }
+  .scr > * { position:absolute; }
+  .logo { font-weight:800; letter-spacing:.02em; } .logo i { font-style:normal; color:var(--accent); }
+  .btn { display:flex; align-items:center; justify-content:center; gap:6px; height:22px; border-radius:99px; background:rgba(20,23,29,.9); border:1px solid var(--line); font-size:9px; padding:0 10px; white-space:nowrap; }
+  .btn.pri { background:var(--accent); color:#06140d; border-color:transparent; font-weight:700; }
+  .dim { color:var(--muted); font-size:8px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; backdrop-filter:blur(4px); }
+  /* A: centered stack */
+  .a1 .logo { left:0; right:0; top:11%; text-align:center; font-size:26px; }
+  .a1 .stack { left:30%; right:30%; top:34%; display:grid; gap:6px; }
+  .a1 .btn { height:24px; font-size:10px; } .a1 .bot { left:0; right:0; bottom:8%; display:flex; justify-content:center; gap:6px; }
+  .a1 .ver { left:8px; bottom:6px; }
+  /* B: left rail */
+  .b1 .rail { left:0; top:0; bottom:0; width:34%; border-radius:0; padding:12px 14px; display:grid; align-content:start; gap:6px; }
+  .b1 .rail .logo { font-size:20px; margin-bottom:14px; }
+  .b1 .item { height:22px; display:flex; align-items:center; gap:8px; padding:0 8px; border-radius:7px; font-size:10px; color:var(--muted); }
+  .b1 .item.on { background:rgba(44,221,133,.14); color:var(--text); box-shadow:inset 2px 0 var(--accent); }
+  .b1 .dot { width:8px; height:8px; border-radius:3px; background:currentColor; opacity:.7; }
+  .b1 .news { right:10px; bottom:10px; width:34%; padding:8px; font-size:9px; } .b1 .news b { display:block; margin-bottom:2px; }
+  /* C: hub */
+  .c1 .top { left:0; right:0; top:0; height:26px; display:flex; align-items:center; justify-content:space-between; padding:0 12px; background:rgba(10,12,16,.7); }
+  .c1 .tabs { display:flex; gap:14px; font-size:9px; color:var(--muted); } .c1 .tabs .on { color:var(--text); border-bottom:2px solid var(--accent); padding-bottom:2px; }
+  .c1 .hero { left:8%; right:8%; top:26%; display:grid; grid-template-columns:1.4fr 1fr; gap:8px; }
+  .c1 .play { padding:12px; height:86px; background:linear-gradient(135deg,rgba(44,221,133,.35),rgba(53,211,224,.22)),var(--panel); }
+  .c1 .play b { font-size:15px; display:block; } .c1 .col { display:grid; gap:8px; }
+  .c1 .mini { padding:8px 10px; font-size:10px; display:flex; align-items:center; justify-content:space-between; }
+  .c1 .logo { left:8%; top:8%; font-size:16px; }
+  /* pause A: small centered card */
+  .p1 .card { left:34%; right:34%; top:14%; padding:12px; display:grid; gap:6px; } .p1 .card .logo { text-align:center; font-size:12px; margin-bottom:2px; }
+  .p1 .row2 { display:grid; grid-template-columns:1fr 1fr; gap:6px; } .p1 .btn { height:22px; }
+  /* pause B: left drawer */
+  .p2 .drawer { left:0; top:0; bottom:0; width:30%; border-radius:0; padding:12px; display:grid; align-content:space-between; }
+  .p2 .item { height:22px; display:flex; align-items:center; gap:8px; padding:0 8px; border-radius:7px; font-size:10px; color:var(--muted); }
+  .p2 .item.on { background:rgba(44,221,133,.14); color:var(--text); }
+  .p2 .dot { width:8px; height:8px; border-radius:3px; background:currentColor; opacity:.7; }
+  .p2 .info { right:10px; top:10px; padding:8px 10px; font-size:9px; display:grid; gap:2px; }
+  /* pause C: top tabs + bottom bar */
+  .p3 .title { left:0; right:0; top:12%; text-align:center; font-size:18px; font-weight:800; }
+  .p3 .stats { left:22%; right:22%; top:34%; display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .p3 .stat { padding:8px; text-align:center; font-size:8px; color:var(--muted); } .p3 .stat b { display:block; font-size:13px; color:var(--text); }
+  .p3 .bar { left:12%; right:12%; bottom:9%; display:flex; gap:6px; justify-content:center; }
+  .p3 .bar .btn { height:24px; padding:0 14px; }
+  .note { margin-top:34px; color:var(--muted); max-width:640px; }
+</style>
+</head>
+<body>
+<h1>Rool Client: main menu and pause menu</h1>
+<p class="lead">Three layouts for each screen. Tell me one letter per screen (for example "A for the main menu, C for pause"), or mix ("B but with the news card from A"). Everything will use the same smooth rounded style as the Rool menu.</p>
+
+<h2>Main menu (title screen)</h2>
+<div class="row">
+  <div class="opt"><b class="tag">A</b><b>Centered</b>
+    <div class="scr a1">
+      <div class="logo">Rool<i>Client</i></div>
+      <div class="stack"><div class="btn pri">Singleplayer</div><div class="btn">Multiplayer</div><div class="btn">Rool Menu</div><div class="btn">Options</div></div>
+      <div class="bot"><div class="btn">Language</div><div class="btn">Accessibility</div><div class="btn">Quit</div></div>
+      <div class="dim ver">Minecraft 26.3 · Rool Client</div>
+    </div>
+    <span>Classic and clean: logo on top, one column of big buttons, small buttons at the bottom.</span></div>
+  <div class="opt"><b class="tag">B</b><b>Left rail</b>
+    <div class="scr b1">
+      <div class="card rail"><div class="logo">Rool<i>Client</i></div>
+        <div class="item on"><span class="dot"></span>Singleplayer</div><div class="item"><span class="dot"></span>Multiplayer</div><div class="item"><span class="dot"></span>Rool Menu</div><div class="item"><span class="dot"></span>Options</div><div class="item"><span class="dot"></span>Quit</div></div>
+      <div class="card news"><b>Last played</b>New World · 2 hours ago</div>
+    </div>
+    <span>A glass panel on the left, the world visible on the right, and a "last played" card with a one-click continue.</span></div>
+  <div class="opt"><b class="tag">C</b><b>Hub</b>
+    <div class="scr c1">
+      <div class="top"><div class="tabs"><span class="on">Play</span><span>Options</span><span>Rool Menu</span></div><div class="dim">Player</div></div>
+      <div class="logo">Rool<i>Client</i></div>
+      <div class="hero"><div class="card play"><b>Continue</b><span class="dim">New World · Survival</span><div class="btn pri" style="position:absolute;right:10px;bottom:10px">Play</div></div>
+        <div class="col"><div class="card mini">Singleplayer <span>›</span></div><div class="card mini">Multiplayer <span>›</span></div></div></div>
+    </div>
+    <span>Tabs on top and a big Continue card for your last world, then separate cards for singleplayer and servers.</span></div>
+</div>
+
+<h2>Pause menu (Esc in a world)</h2>
+<div class="row">
+  <div class="opt"><b class="tag">A</b><b>Small card</b>
+    <div class="scr p1">
+      <div class="card"><div class="logo">Paused</div><div class="btn pri">Back to game</div><div class="row2"><div class="btn">Options</div><div class="btn">Rool Menu</div></div><div class="row2"><div class="btn">Advancements</div><div class="btn">Statistics</div></div><div class="btn">Save and quit</div></div>
+    </div>
+    <span>One compact card in the middle. Closest to vanilla but smooth and rounded.</span></div>
+  <div class="opt"><b class="tag">B</b><b>Side drawer</b>
+    <div class="scr p2">
+      <div class="card drawer"><div><div class="item on"><span class="dot"></span>Back to game</div><div class="item"><span class="dot"></span>Options</div><div class="item"><span class="dot"></span>Rool Menu</div><div class="item"><span class="dot"></span>Advancements</div><div class="item"><span class="dot"></span>Statistics</div></div><div class="item"><span class="dot"></span>Save and quit</div></div>
+      <div class="card info"><b>New World</b><span class="dim">Survival · Day 12</span></div>
+    </div>
+    <span>A list slides in from the left and the game stays visible. Matches the Rool menu's sidebar.</span></div>
+  <div class="opt"><b class="tag">C</b><b>Dashboard</b>
+    <div class="scr p3">
+      <div class="title">Paused</div>
+      <div class="stats"><div class="card stat"><b>2h 14m</b>Play time</div><div class="card stat"><b>356, 85, -543</b>Position</div><div class="card stat"><b>Day 12</b>World</div></div>
+      <div class="bar"><div class="btn pri">Back to game</div><div class="btn">Options</div><div class="btn">Rool Menu</div><div class="btn">Quit</div></div>
+    </div>
+    <span>Shows quick stats (play time, position, day) with the buttons in a row at the bottom.</span></div>
+</div>
+<p class="note">These are flat mockups. In the game the buttons grow when hovered, the panels fade in, and the background blurs softly.</p>
+</body>
+</html>

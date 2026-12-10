@@ -1,0 +1,63 @@
+{
+  "targets": [
+    "swap"
+  ],
+  "passes": [
+    {
+      "name": "rool_look",
+      "intarget": "minecraft:main",
+      "auxtargets": [
+        {
+          "name": "BloomSampler",
+          "id": "minecraft:main"
+        }
+      ],
+      "outtarget": "swap",
+      "uniforms": [
+        {
+          "name": "Grade",
+          "values": [
+            0.9,
+            1.18,
+            -0.02,
+            0.35
+          ]
+        },
+        {
+          "name": "Tint",
+          "values": [
+            1.02,
+            0.98,
+            0.94,
+            0.15
+          ]
+        },
+        {
+          "name": "Glow",
+          "values": [
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "blit",
+      "intarget": "swap",
+      "outtarget": "minecraft:main",
+      "uniforms": [
+        {
+          "name": "ColorModulate",
+          "values": [
+            1,
+            1,
+            1,
+            1
+          ]
+        }
+      ]
+    }
+  ]
+}

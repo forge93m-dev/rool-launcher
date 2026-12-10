@@ -1,0 +1,11 @@
+node_modules
+dist
+release
+build
+.gradle
+client/*.jar
+client/rool-client/build
+client/rool-client/.gradle
+server-update.zip
+server-update
+scratch*.txt

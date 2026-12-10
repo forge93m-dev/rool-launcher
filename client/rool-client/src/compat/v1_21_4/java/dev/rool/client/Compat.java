@@ -1,0 +1,118 @@
+package dev.rool.client;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.ChatComponent;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.options.OptionsScreen;
+import net.minecraft.client.model.EntityModel;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.entity.state.PlayerRenderState;
+import net.minecraft.resources.ResourceLocation;
+
+/** The few calls that differ between Minecraft versions. This is the one for 1.21.4. */
+public final class Compat {
+	private Compat() {}
+
+	public static boolean keyDown(int key) {
+		return InputConstants.isKeyDown(Minecraft.getInstance().getWindow().getWindow(), key);
+	}
+
+	public static String keyName(int code) {
+		return InputConstants.Type.KEYSYM.getOrCreate(code).getDisplayName().getString();
+	}
+
+	public static Screen optionsScreen(Screen parent, Options options) {
+		return new OptionsScreen(parent, options);
+	}
+
+	/** Draws a worn model (wings, hat ...) for a player straight into the game's buffers. */
+	public static void submitModel(MultiBufferSource buffers, EntityModel<PlayerRenderState> model, PlayerRenderState state, PoseStack poseStack, RenderType type, int light, int overlay, int outline) {
+		model.setupAnim(state);
+		VertexConsumer vc = buffers.getBuffer(type);
+		model.renderToBuffer(poseStack, vc, light, overlay);
+	}
+
+
+	/** A model drawn in a menu (the player, a cape, a hat ...): scale is pixels per block, rotX and rotY are degrees. */
+	public static void skin(GuiGraphics g, dev.rool.client.compat.SimpleModel model, ResourceLocation texture, float scale, float rotX, float rotY, float pivotY, int x0, int y0, int x1, int y1) {
+		// the menus may draw under a scaled pose; the model is placed in plain screen coordinates
+		org.joml.Matrix4f m = g.pose().last().pose();
+		org.joml.Vector3f a = m.transformPosition(x0, y0, 0f, new org.joml.Vector3f());
+		org.joml.Vector3f b = m.transformPosition(x1, y1, 0f, new org.joml.Vector3f());
+		float cx = (a.x + b.x) / 2f;
+		float cy = (a.y + b.y) / 2f;
+		final float pivot = pivotY == -1.0625f ? pivotY + 0.3f : pivotY; // single cosmetics in their cards sit a little higher
+		g.enableScissor(x0, y0, x1, y1); // this scissor follows the pose by itself
+		g.drawSpecial(buffers -> {
+			PoseStack ps = new PoseStack();
+			ps.translate(cx, cy, 150f);
+			ps.scale(scale, scale, -scale);
+			ps.mulPose(com.mojang.math.Axis.ZP.rotationDegrees(180f));
+			ps.mulPose(com.mojang.math.Axis.XP.rotationDegrees(rotX));
+			ps.mulPose(com.mojang.math.Axis.YP.rotationDegrees(rotY));
+			ps.translate(0f, pivot, 0f);
+			ps.scale(-1f, -1f, 1f);
+			ps.translate(0f, -1.501f, 0f);
+			com.mojang.blaze3d.platform.Lighting.setupForEntityInInventory();
+			model.renderToBuffer(ps, buffers.getBuffer(model.renderType(texture)), 15728880, net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY);
+		});
+		g.disableScissor();
+	}
+
+	/** The chat of the player. */
+	public static ChatComponent chat(Minecraft mc) {
+		return mc.gui.getChat();
+	}
+
+	/** The screen that is open, or null. */
+	public static Screen screen(Minecraft mc) {
+		return mc.screen;
+	}
+
+	/** Takes a screenshot (developer checks). */
+	public static void shot(Minecraft mc) {
+		net.minecraft.client.Screenshot.grab(mc.gameDirectory, mc.getMainRenderTarget(), m -> mc.execute(() -> chat(mc).addMessage(m)));
+	}
+
+	/** The loading overlay that covers the game while it starts, or null. */
+	public static Object overlay(Minecraft mc) {
+		return mc.getOverlay();
+	}
+
+	/** Registers a picture as a texture under id. */
+	public static void texture(ResourceLocation id, java.util.function.Supplier<String> name, com.mojang.blaze3d.platform.NativeImage image, boolean upload) {
+		net.minecraft.client.renderer.texture.DynamicTexture t = new net.minecraft.client.renderer.texture.DynamicTexture(image);
+		Minecraft.getInstance().getTextureManager().register(id, t);
+		if (upload) {
+			t.upload();
+		}
+	}
+
+	/** Draws part of a texture: x, y, u, v, drawn width and height, the part of the texture used, the whole texture, tint. */
+	public static void blit(GuiGraphics g, ResourceLocation tex, int x, int y, float u, float v, int w, int h, int rw, int rh, int tw, int th, int argb) {
+		g.blit(RenderType::guiTextured, tex, x, y, u, v, w, h, rw, rh, tw, th, argb);
+	}
+
+	public static void blit(GuiGraphics g, ResourceLocation tex, int x, int y, float u, float v, int w, int h, int tw, int th, int argb) {
+		g.blit(RenderType::guiTextured, tex, x, y, u, v, w, h, tw, th, argb);
+	}
+
+	public static boolean visible(net.minecraft.client.gui.components.AbstractWidget w) {
+		return w.visible;
+	}
+
+	public static void hide(net.minecraft.client.gui.components.AbstractWidget w) {
+		w.visible = false;
+	}
+
+	/** The sound of a menu button. */
+	public static net.minecraft.client.resources.sounds.SoundInstance click() {
+		return net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.0F);
+	}
+}

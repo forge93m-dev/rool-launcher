@@ -1,0 +1,95 @@
+package dev.rool.client;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.ChatComponent;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.client.Options;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.options.OptionsScreen;
+import net.minecraft.client.model.Model;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.RenderType;
+
+/** The few calls that differ between Minecraft versions. This is the one for 1.21.11. */
+public final class Compat {
+	private Compat() {}
+
+	public static boolean keyDown(int key) {
+		return InputConstants.isKeyDown(Minecraft.getInstance().getWindow(), key);
+	}
+
+	public static String keyName(int code) {
+		return InputConstants.Type.KEYSYM.getOrCreate(code).getDisplayName().getString();
+	}
+
+	public static Screen optionsScreen(Screen parent, Options options) {
+		return new OptionsScreen(parent, options);
+	}
+
+	public static <S> void submitModel(SubmitNodeCollector collector, Model<? super S> model, S state, PoseStack poseStack, RenderType type, int light, int overlay, int outline) {
+		collector.submitModel(model, state, poseStack, type, light, overlay, outline, null);
+	}
+
+	/** The chat of the player. */
+	public static ChatComponent chat(Minecraft mc) {
+		return mc.gui.getChat();
+	}
+
+	/** A model drawn in a menu (the player, a cape, a hat ...): scale is pixels per block, rotX and rotY are turns in degrees. */
+	public static void skin(GuiGraphics g, Model.Simple model, ResourceLocation texture, float scale, float rotX, float rotY, float pivotY, int x0, int y0, int x1, int y1) {
+		// This version only draws the player's own model in menus, so other models show as a flat picture of their texture.
+		int w = x1 - x0;
+		int h = y1 - y0;
+		int size = Math.min(w, h) * 3 / 4;
+		g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, texture, x0 + (w - size) / 2, y0 + (h - size) / 2, 0f, 0f, size, size, 64, 64, 64, 64, 0xFFFFFFFF);
+	}
+
+	/** The screen that is open, or null. */
+	public static Screen screen(Minecraft mc) {
+		return mc.screen;
+	}
+
+	/** Takes a screenshot (developer checks). */
+	public static void shot(Minecraft mc) {
+		net.minecraft.client.Screenshot.grab(mc.gameDirectory, mc.getMainRenderTarget(), m -> mc.execute(() -> chat(mc).addMessage(m)));
+	}
+
+	/** The loading overlay that covers the game while it starts, or null. */
+	public static Object overlay(Minecraft mc) {
+		return mc.getOverlay();
+	}
+
+	/** Registers a picture as a texture under id. */
+	public static void texture(ResourceLocation id, java.util.function.Supplier<String> name, com.mojang.blaze3d.platform.NativeImage image, boolean upload) {
+		net.minecraft.client.renderer.texture.DynamicTexture t = new net.minecraft.client.renderer.texture.DynamicTexture(name, image);
+		Minecraft.getInstance().getTextureManager().register(id, t);
+		if (upload) {
+			t.upload();
+		}
+	}
+
+	/** Draws part of a texture: x, y, u, v, drawn width and height, the part of the texture used, the whole texture, tint. */
+	public static void blit(GuiGraphics g, ResourceLocation tex, int x, int y, float u, float v, int w, int h, int rw, int rh, int tw, int th, int argb) {
+		g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, tex, x, y, u, v, w, h, rw, rh, tw, th, argb);
+	}
+
+	public static void blit(GuiGraphics g, ResourceLocation tex, int x, int y, float u, float v, int w, int h, int tw, int th, int argb) {
+		g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, tex, x, y, u, v, w, h, tw, th, argb);
+	}
+
+	public static boolean visible(net.minecraft.client.gui.components.AbstractWidget w) {
+		return w.visible;
+	}
+
+	public static void hide(net.minecraft.client.gui.components.AbstractWidget w) {
+		w.visible = false;
+	}
+
+	/** The sound of a menu button. */
+	public static net.minecraft.client.resources.sounds.SoundInstance click() {
+		return net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.0F);
+	}
+}

@@ -1,0 +1,136 @@
+{
+  "targets": {
+    "swap": {},
+    "glow": {},
+    "glow2": {}
+  },
+  "passes": [
+    {
+      "program": "roolclient:post/bright",
+      "inputs": [
+        {
+          "sampler_name": "In",
+          "target": "minecraft:main"
+        }
+      ],
+      "output": "glow"
+    },
+    {
+      "program": "minecraft:post/box_blur",
+      "inputs": [
+        {
+          "sampler_name": "In",
+          "target": "glow",
+          "bilinear": true
+        }
+      ],
+      "output": "glow2",
+      "uniforms": [
+        {
+          "name": "BlurDir",
+          "values": [
+            1,
+            0
+          ]
+        },
+        {
+          "name": "Radius",
+          "values": [
+            14
+          ]
+        }
+      ]
+    },
+    {
+      "program": "minecraft:post/box_blur",
+      "inputs": [
+        {
+          "sampler_name": "In",
+          "target": "glow2",
+          "bilinear": true
+        }
+      ],
+      "output": "glow",
+      "uniforms": [
+        {
+          "name": "BlurDir",
+          "values": [
+            0,
+            1
+          ]
+        },
+        {
+          "name": "Radius",
+          "values": [
+            14
+          ]
+        }
+      ]
+    },
+    {
+      "program": "roolclient:post/look",
+      "inputs": [
+        {
+          "sampler_name": "In",
+          "target": "minecraft:main"
+        },
+        {
+          "sampler_name": "Bloom",
+          "target": "glow",
+          "bilinear": true
+        }
+      ],
+      "output": "swap",
+      "uniforms": [
+        {
+          "name": "Grade",
+          "values": [
+            1.04,
+            1.03,
+            0,
+            0.075
+          ]
+        },
+        {
+          "name": "Tint",
+          "values": [
+            0.96,
+            0.995,
+            1.04,
+            0.05
+          ]
+        },
+        {
+          "name": "Glow",
+          "values": [
+            0.09,
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "program": "minecraft:post/blit",
+      "inputs": [
+        {
+          "sampler_name": "In",
+          "target": "swap"
+        }
+      ],
+      "output": "minecraft:main",
+      "uniforms": [
+        {
+          "name": "ColorModulate",
+          "values": [
+            1,
+            1,
+            1,
+            1
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rool Client Menu Redesign</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Pixelify+Sans:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* One visual world: a dark game menu on a blurred world. Layout idea: each screen drawn at game size, scaled to fit. */
+:root {
+  --bg: #090b10;
+  --panel: #0e1117;
+  --card: #141922;
+  --card-2: #1a202b;
+  --line: rgba(255,255,255,.10);
+  --text: #eef1f6;
+  --muted: #8b93a3;
+  --faint: #5c6473;
+  --accent: #2cdd85;
+  --accent-dim: #1f9a5e;
+  --accent-2: #35d3e0;
+  --danger: #e0505e;
+  --ui: 'Poppins', 'Segoe UI', system-ui, sans-serif;
+  --pixel: 'Pixelify Sans', 'Courier New', monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { background: var(--bg); color: var(--text); font-family: var(--ui); -webkit-font-smoothing: antialiased; }
+body { padding: 0 16px 72px; }
+.wrap { max-width: 1120px; margin: 0 auto; }
+header.top { padding: 44px 0 28px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+header.top img { width: 54px; height: 54px; }
+header.top h1 { font-size: 26px; font-weight: 600; letter-spacing: -.01em; text-wrap: balance; }
+header.top p { color: var(--muted); font-size: 14px; max-width: 62ch; margin-top: 4px; }
+section.screen { margin-top: 44px; }
+.eyebrow { display: flex; align-items: baseline; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.eyebrow b { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+.eyebrow h2 { font-size: 20px; font-weight: 600; }
+.eyebrow span { color: var(--muted); font-size: 13.5px; }
+
+/* the frame scales a fixed 960 x 540 stage to the page width */
+.frame { position: relative; width: 100%; overflow: hidden; border-radius: 14px; border: 1px solid var(--line); background: #000; }
+.stage { position: absolute; left: 0; top: 0; width: 960px; height: 540px; transform-origin: 0 0; transform: scale(var(--s, .9)); overflow: hidden; font-family: var(--ui); }
+
+/* a blurred stand-in for the game world */
+.world { position: absolute; inset: -30px; filter: blur(5px) saturate(1.05); background:
+  radial-gradient(120px 60px at 78% 18%, rgba(255,255,255,.55), transparent 70%),
+  radial-gradient(180px 90px at 30% 12%, rgba(255,255,255,.35), transparent 70%),
+  linear-gradient(#7fb4ea 0 46%, transparent 46%),
+  linear-gradient(170deg, transparent 50%, #5f8c3e 50% 66%, #497a2f 66% 80%, #3c6a28 80%),
+  linear-gradient(#7fb4ea, #5f8c3e); }
+.world::before { content: ''; position: absolute; left: 0; right: 0; top: 46%; height: 14%; background: repeating-linear-gradient(90deg, #b0642a 0 38px, #a3591f 38px 80px, #c27a35 80px 118px); opacity: .85; }
+.world::after { content: ''; position: absolute; inset: 0; background: linear-gradient(rgba(8,10,14,.18), rgba(8,10,14,.5)); }
+.world.dark::after { background: rgba(8,10,14,.6); }
+
+/* shared pieces */
+svg.i { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+svg.f { fill: currentColor; stroke: none; }
+.tog { width: 30px; height: 16px; border-radius: 8px; background: #3a404c; position: relative; flex: none; }
+.tog::after { content: ''; position: absolute; left: 3px; top: 3px; width: 10px; height: 10px; border-radius: 50%; background: #fff; }
+.tog.on { background: var(--accent); }
+.tog.on::after { left: 17px; }
+
+.panel { position: absolute; left: 110px; top: 54px; width: 740px; height: 432px; border-radius: 10px; background: rgba(13,15,20,.93); border: 1px solid rgba(255,255,255,.16); box-shadow: 0 30px 80px rgba(0,0,0,.55); display: grid; grid-template-columns: 148px 1fr; overflow: hidden; }
+.side { background: #0f1217; border-right: 1px solid var(--line); padding: 12px 8px; display: flex; flex-direction: column; }
+.brand { display: flex; align-items: center; gap: 9px; padding: 0 6px 12px; }
+.brand img { width: 26px; height: 26px; }
+.brand b { display: block; font-size: 13px; font-weight: 600; line-height: 1.1; }
+.brand small { font-size: 10px; color: var(--faint); }
+.nav { position: relative; display: flex; flex-direction: column; gap: 2px; }
+.nav a { position: relative; display: flex; align-items: center; gap: 9px; height: 26px; padding: 0 10px; border-radius: 6px; font-size: 11.5px; color: var(--muted); font-weight: 500; }
+.nav a.on { color: #fff; background: linear-gradient(90deg, rgba(31,154,94,.95), rgba(31,154,94,.78)); box-shadow: 0 0 22px rgba(44,221,133,.28); }
+.nav a.on::before { content: ''; position: absolute; left: -6px; top: 7px; width: 2px; height: 12px; border-radius: 2px; background: var(--accent); }
+.nav a svg { font-size: 13px; }
+.nav .n { margin-left: auto; font-size: 9.5px; color: var(--faint); }
+.nav a.on .n { color: rgba(255,255,255,.7); }
+.rule { height: 1px; background: var(--line); margin: 8px 6px; }
+.grow { flex: 1; }
+.ver { font-size: 9.5px; color: var(--faint); text-align: center; padding-top: 6px; }
+
+.main { position: relative; padding: 14px 16px 0; overflow: hidden; }
+.head { display: flex; gap: 8px; align-items: center; }
+.search { flex: 1; height: 26px; border-radius: 6px; background: var(--card); border: 1px solid var(--line); display: flex; align-items: center; gap: 7px; padding: 0 9px; color: var(--faint); font-size: 11px; }
+.btn { height: 26px; padding: 0 12px; border-radius: 6px; font-size: 11px; font-weight: 500; display: flex; align-items: center; gap: 6px; background: var(--card-2); color: var(--text); border: 1px solid var(--line); }
+.btn.pri { background: var(--accent-dim); border-color: transparent; color: #fff; }
+.x { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
+
+.grid { margin-top: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.card { position: relative; height: 86px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); padding: 10px 11px; display: flex; flex-direction: column; box-shadow: 0 6px 14px rgba(0,0,0,.28); }
+.card.on { border-color: rgba(44,221,133,.4); box-shadow: 0 0 0 1px rgba(44,221,133,.18), 0 6px 14px rgba(0,0,0,.28); }
+.card.hot { transform: translateY(-2px); background: var(--card-2); box-shadow: 0 12px 22px rgba(0,0,0,.45); }
+.card .t { display: flex; align-items: center; gap: 8px; }
+.card .ic { width: 26px; height: 26px; border-radius: 6px; background: rgba(44,221,133,.12); color: var(--accent); display: grid; place-items: center; font-size: 15px; flex: none; }
+.card:not(.on) .ic { background: rgba(255,255,255,.06); color: var(--muted); }
+.card .t b { font-size: 12px; font-weight: 600; }
+.card .t .h { margin-left: auto; color: var(--faint); font-size: 12px; }
+.card .t .h.fav { color: #ff5d6c; }
+.card .d { margin-top: 7px; font-size: 10.5px; color: var(--muted); line-height: 1.3; }
+.card .pv { margin-top: 6px; align-self: flex-start; background: rgba(0,0,0,.45); border-radius: 4px; padding: 2px 7px; font: 500 11px/1.3 var(--pixel); color: #fff; }
+.card .pv em { font-style: normal; color: #55ff55; }
+.card .b { margin-top: auto; display: flex; align-items: center; font-size: 10px; color: var(--accent); font-weight: 500; }
+.card .b .tog { margin-left: auto; }
+.sbar { position: absolute; right: 5px; top: 52px; width: 3px; height: 120px; border-radius: 2px; background: #3a404c; }
+
+/* a mod's page */
+.page-head { display: flex; align-items: center; gap: 10px; }
+.page-head .ic { width: 34px; height: 34px; border-radius: 8px; background: rgba(44,221,133,.12); color: var(--accent); display: grid; place-items: center; font-size: 19px; }
+.page-head h3 { font-size: 16px; font-weight: 600; }
+.page-head small { color: var(--faint); font-size: 10.5px; margin-left: 6px; font-weight: 400; }
+.page-head .tog { margin-left: auto; }
+.desc { margin: 8px 0 12px; color: var(--muted); font-size: 11.5px; }
+.sec { display: flex; align-items: center; gap: 8px; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; color: var(--muted); margin: 14px 0 8px; }
+.sec::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.sec::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.row { height: 34px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); display: flex; align-items: center; padding: 0 12px; font-size: 11.5px; margin-bottom: 6px; gap: 10px; }
+.row > .tog, .row > .pill, .row > .sw, .row > .seg { margin-left: auto; }
+.pill { height: 20px; padding: 0 10px; border-radius: 5px; background: #232833; color: var(--muted); font-size: 10.5px; display: flex; align-items: center; }
+.sw { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 10.5px; margin-left: auto; }
+.sw i { width: 34px; height: 16px; border-radius: 4px; background: rgba(0,0,0,.2); border: 1px solid var(--line); display: block; }
+.seg { display: flex; gap: 3px; }
+.seg span { height: 20px; padding: 0 10px; border-radius: 5px; background: #232833; color: var(--muted); font-size: 10.5px; display: flex; align-items: center; }
+.seg span.on { background: var(--accent-dim); color: #fff; }
+.sl { display: flex; align-items: center; gap: 10px; font-size: 10.5px; color: var(--muted); height: 20px; padding: 0 12px 0 14px; }
+.sl b { width: 10px; font-weight: 500; }
+.sl .tr { flex: 1; height: 4px; border-radius: 2px; background: #3a404c; position: relative; }
+.sl .tr i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; background: var(--accent); }
+.sl .tr u { position: absolute; top: -3px; width: 10px; height: 10px; border-radius: 50%; background: #fff; margin-left: -5px; }
+.sl span { width: 28px; text-align: right; color: var(--text); }
+
+/* HUD editor */
+.hud { position: absolute; font: 500 12px/1.35 var(--pixel); color: #fff; padding: 4px 7px; background: rgba(0,0,0,.28); border-radius: 3px; text-shadow: 1px 1px 0 rgba(0,0,0,.6); }
+.hud em { font-style: normal; color: #55ff55; }
+.sel { position: absolute; border: 1px solid rgba(255,255,255,.35); border-radius: 2px; }
+.sel.on { border-color: var(--accent); background: rgba(44,221,133,.08); }
+.sel .hd { position: absolute; width: 7px; height: 7px; border-radius: 2px; background: #fff; border: 2px solid var(--accent); }
+.tag { position: absolute; background: rgba(13,16,22,.95); border-radius: 5px; padding: 3px 9px; font-size: 10.5px; color: var(--text); white-space: nowrap; }
+.guide-v { position: absolute; width: 1px; background: var(--accent); opacity: .9; }
+.toolbar { position: absolute; left: 50%; top: 16px; transform: translateX(-50%); background: rgba(13,16,22,.94); border-radius: 12px; padding: 7px; display: flex; gap: 8px; }
+.toolbar .btn { height: 28px; }
+.hints { position: absolute; left: 0; right: 0; bottom: 44px; text-align: center; font-size: 11px; color: rgba(238,241,246,.82); line-height: 1.7; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
+.hotbar { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); width: 364px; height: 36px; background: rgba(30,30,30,.6); border: 2px solid rgba(255,255,255,.35); }
+
+/* title screen */
+.logo-c { position: absolute; left: 0; right: 0; top: 64px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.logo-c img { width: 66px; height: 66px; }
+.logo-c b { font-size: 34px; font-weight: 700; letter-spacing: .02em; }
+.ob { position: absolute; height: 34px; border-radius: 7px; border: 1px solid rgba(255,255,255,.55); background: rgba(8,11,16,.62); display: flex; align-items: center; justify-content: center; gap: 9px; font-size: 13px; font-weight: 500; }
+.ob.hot { border-color: var(--accent); background: rgba(20,36,30,.8); }
+.ob.card2 { justify-content: flex-start; padding: 0 10px; gap: 10px; height: 54px; }
+.ob .gr { width: 26px; height: 26px; border-radius: 4px; background: linear-gradient(#6fb04a 0 38%, #5a8f3c 38%); flex: none; }
+.ob small { display: block; color: var(--muted); font-size: 11px; font-weight: 400; }
+.dock { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 6px; padding: 5px; border-radius: 10px; background: rgba(10,13,18,.7); }
+.dock .ob { position: static; height: 30px; padding: 0 14px; font-size: 12px; }
+
+/* notes */
+.notes { margin-top: 56px; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.note { border: 1px solid var(--line); background: var(--panel); border-radius: 12px; padding: 18px; }
+.note h4 { font-size: 13px; font-weight: 600; margin-bottom: 10px; }
+.note ul { list-style: none; padding: 0; display: grid; gap: 7px; font-size: 12.5px; color: var(--muted); }
+.note li b { color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
+.sw-row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.sw-row i { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line); display: block; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="zoom" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="M15 15l5.5 5.5"/></symbol>
+  <symbol id="bolt" viewBox="0 0 24 24"><path d="M13.5 2.5L5 13.5h6l-1.5 8L19 9.5h-6z"/></symbol>
+  <symbol id="chev" viewBox="0 0 24 24"><path d="M5 7l7 6 7-6M5 14l7 6 7-6"/></symbol>
+  <symbol id="menus" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M3 9.5h18M7 14h4M14 14h3"/></symbol>
+  <symbol id="gauge" viewBox="0 0 24 24"><path d="M4.5 17a8.5 8.5 0 1 1 15 0"/><path d="M12 14l4-5"/><circle cx="12" cy="14.5" r="1.3"/></symbol>
+  <symbol id="bars" viewBox="0 0 24 24"><path d="M5 19v-3M10 19v-6M15 19v-10M20 19V5"/></symbol>
+  <symbol id="pin" viewBox="0 0 24 24"><path d="M12 21s-6.5-5.7-6.5-11a6.5 6.5 0 0 1 13 0c0 5.3-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.2"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M12 3l7.5 3v6c0 4.6-3.3 7.6-7.5 9-4.2-1.400-7.500-4.400-7.500-9V6z"/></symbol>
+  <symbol id="flask" viewBox="0 0 24 24"><path d="M9.5 3h5M10.5 3v6L5.5 18a2 2 0 0 0 1.8 3h9.4a2 2 0 0 0 1.8-3l-5-9V3"/></symbol>
+  <symbol id="target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></symbol>
+  <symbol id="tree" viewBox="0 0 24 24"><path d="M12 3l5 7h-3l4.500 6.500H5.500L10 10H7z"/><path d="M12 16.500V21"/></symbol>
+  <symbol id="compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.500 8.500l-2 5-5 2 2-5z"/></symbol>
+  <symbol id="box" viewBox="0 0 24 24"><path d="M12 3l8 4.500v9L12 21l-8-4.500v-9z"/><path d="M12 12l8-4.500M12 12L4 7.500M12 12v9"/></symbol>
+  <symbol id="heart" viewBox="0 0 24 24"><path d="M12 20s-7.500-4.600-7.500-10.500A4.500 4.500 0 0 1 12 6.500a4.500 4.500 0 0 1 7.500 3C19.500 15.400 12 20 12 20z"/></symbol>
+  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.500"/><path d="M16 16l4.500 4.500"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path d="M14.500 5l-7 7 7 7"/></symbol>
+  <symbol id="key" viewBox="0 0 24 24"><rect x="2.500" y="6" width="19" height="12" rx="2.500"/><path d="M6.500 10h.01M10 10h.01M13.500 10h.01M17 10h.01M7 14h10"/></symbol>
+  <symbol id="sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+  <symbol id="spark" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.500h.01"/></symbol>
+  <symbol id="hudico" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2.500"/><path d="M9 21h6"/></symbol>
+  <symbol id="grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.500" height="6.500" rx="1.500"/><rect x="13.500" y="4" width="6.500" height="6.500" rx="1.500"/><rect x="4" y="13.500" width="6.500" height="6.500" rx="1.500"/><rect x="13.500" y="13.500" width="6.500" height="6.500" rx="1.500"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M7 4.500v15l12-7.500z"/></symbol>
+  <symbol id="person" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.500 20c1-4 4-5.500 7.500-5.500s6.500 1.500 7.500 5.500"/></symbol>
+  <symbol id="people" viewBox="0 0 24 24"><circle cx="9" cy="8.500" r="3.500"/><path d="M2.500 20c.8-3.600 3.300-5 6.500-5s5.700 1.400 6.500 5"/><circle cx="17" cy="9.500" r="2.800"/><path d="M17 14.500c2.500 0 4 1.200 4.500 4"/></symbol>
+  <symbol id="globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
+  <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M5.600 18.400l2.100-2.100M16.300 7.700l2.100-2.100"/></symbol>
+  <symbol id="full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="M5.500 5.500l13 13M18.500 5.500l-13 13"/></symbol>
+</svg>
+
+<div class="wrap">
+  <header class="top">
+    <img src="logo.png" alt="">
+    <div>
+      <h1>Rool Client menu redesign</h1>
+      <p>Four screens at game size: the mod menu, a mod's settings, the HUD editor and the title screen. Layout follows NovaClient's sidebar and cards, with One Client's real mod logos and live HUD previews.</p>
+    </div>
+  </header>
+
+  <!-- 1 -->
+  <section class="screen">
+    <div class="eyebrow"><b>Screen 1</b><h2>Mods</h2><span>Categories in the sidebar, a card for every mod with its own switch.</span></div>
+    <div class="frame"><div class="stage"><div class="world"></div>
+      <div class="panel">
+        <aside class="side">
+          <div class="brand"><img src="logo.png" alt=""><div><b>Rool Client</b><small>v1.0.0</small></div></div>
+          <nav class="nav">
+            <a class="on"><svg class="i"><use href="#grid"/></svg>All<span class="n">18</span></a>
+            <a><svg class="i"><use href="#hudico"/></svg>HUD<span class="n">11</span></a>
+            <a><svg class="i"><use href="#bolt"/></svg>Movement<span class="n">2</span></a>
+            <a><svg class="i"><use href="#zoom"/></svg>Camera<span class="n">1</span></a>
+            <a><svg class="i"><use href="#gauge"/></svg>Performance<span class="n">5</span></a>
+            <a><svg class="i"><use href="#heart"/></svg>Favorites<span class="n">3</span></a>
+          </nav>
+          <div class="rule"></div>
+          <nav class="nav">
+            <a><svg class="i"><use href="#spark"/></svg>Themes</a>
+            <a><svg class="i"><use href="#person"/></svg>Cosmetics</a>
+            <a><svg class="i"><use href="#key"/></svg>Keybinds</a>
+          </nav>
+          <div class="grow"></div>
+          <nav class="nav"><a><svg class="i"><use href="#sliders"/></svg>Settings</a></nav>
+        </aside>
+        <div class="main">
+          <div class="head">
+            <div class="search"><svg class="i"><use href="#search"/></svg>Search mods...</div>
+            <div class="btn pri"><svg class="i"><use href="#hudico"/></svg>Edit HUD</div>
+            <div class="x"><svg class="i"><use href="#close"/></svg></div>
+          </div>
+          <div class="grid" id="grid1"></div>
+          <div class="sbar"></div>
+        </div>
+      </div>
+    </div></div>
+  </section>
+
+  <!-- 2 -->
+  <section class="screen">
+    <div class="eyebrow"><b>Screen 2</b><h2>A mod's page</h2><span>Slides in from the right. Every setting kind in one list.</span></div>
+    <div class="frame"><div class="stage"><div class="world"></div>
+      <div class="panel">
+        <aside class="side">
+          <div class="brand"><img src="logo.png" alt=""><div><b>Rool Client</b><small>v1.0.0</small></div></div>
+          <nav class="nav">
+            <a class="on"><svg class="i"><use href="#grid"/></svg>All<span class="n">18</span></a>
+            <a><svg class="i"><use href="#hudico"/></svg>HUD<span class="n">11</span></a>
+            <a><svg class="i"><use href="#bolt"/></svg>Movement<span class="n">2</span></a>
+            <a><svg class="i"><use href="#zoom"/></svg>Camera<span class="n">1</span></a>
+            <a><svg class="i"><use href="#gauge"/></svg>Performance<span class="n">5</span></a>
+            <a><svg class="i"><use href="#heart"/></svg>Favorites<span class="n">3</span></a>
+          </nav>
+          <div class="rule"></div>
+          <nav class="nav">
+            <a><svg class="i"><use href="#spark"/></svg>Themes</a>
+            <a><svg class="i"><use href="#person"/></svg>Cosmetics</a>
+            <a><svg class="i"><use href="#key"/></svg>Keybinds</a>
+          </nav>
+          <div class="grow"></div>
+          <nav class="nav"><a><svg class="i"><use href="#sliders"/></svg>Settings</a></nav>
+        </aside>
+        <div class="main">
+          <div class="head">
+            <div class="btn"><svg class="i"><use href="#back"/></svg>Back</div>
+            <div class="grow" style="flex:1"></div>
+            <div class="x"><svg class="i"><use href="#close"/></svg></div>
+          </div>
+          <div class="page-head" style="margin-top:10px">
+            <div class="ic"><svg class="i"><use href="#gauge"/></svg></div>
+            <h3>FPS<small>by Rool Client</small></h3>
+            <div class="tog on"></div>
+          </div>
+          <p class="desc">Shows your frames per second.</p>
+          <div class="sec">General</div>
+          <div class="row">Toggle key<div class="pill">Not set</div></div>
+          <div class="row">Style<div class="seg"><span class="on">Classic</span><span>Smooth</span></div></div>
+          <div class="row">Background<div class="tog on"></div></div>
+          <div class="row" style="margin-bottom:2px">Background color<div class="sw">#000000 &nbsp;20%<i></i></div></div>
+          <div class="sl"><b>R</b><div class="tr"><i style="width:0"></i><u style="left:0"></u></div><span>0</span></div>
+          <div class="sl"><b>G</b><div class="tr"><i style="width:0"></i><u style="left:0"></u></div><span>0</span></div>
+          <div class="sl"><b>B</b><div class="tr"><i style="width:0"></i><u style="left:0"></u></div><span>0</span></div>
+          <div class="sl"><b>A</b><div class="tr"><i style="width:20%"></i><u style="left:20%"></u></div><span>51</span></div>
+          <div class="sec">Position</div>
+          <div class="row">Position and size<div class="btn pri" style="margin-left:auto;height:22px">Edit in HUD editor</div></div>
+        </div>
+      </div>
+    </div></div>
+  </section>
+
+  <!-- 3 -->
+  <section class="screen">
+    <div class="eyebrow"><b>Screen 3</b><h2>HUD editor</h2><span>Drag, resize from a corner, snap to guides. Right-click opens settings.</span></div>
+    <div class="frame"><div class="stage"><div class="world dark"></div>
+      <div class="sel" style="left:8px;top:8px;width:96px;height:28px"></div>
+      <div class="hud" style="left:10px;top:10px">119 FPS</div>
+      <div class="sel" style="left:8px;top:44px;width:98px;height:28px"></div>
+      <div class="hud" style="left:10px;top:46px"><em>Ping:</em> 0 ms</div>
+      <div class="sel on" style="left:8px;top:84px;width:128px;height:106px">
+        <i class="hd" style="left:-5px;top:-5px"></i><i class="hd" style="right:-5px;top:-5px"></i><i class="hd" style="left:-5px;bottom:-5px"></i><i class="hd" style="right:-5px;bottom:-5px;width:9px;height:9px"></i>
+      </div>
+      <div class="hud" style="left:10px;top:86px;font-size:15px;line-height:1.5;padding:6px 10px"><em>X:</em> 356<br><em>Y:</em> 85<br><em>Z:</em> -543<br><em>South</em></div>
+      <div class="tag" style="left:20px;top:196px">Coordinates &nbsp;1.25x</div>
+      <div class="guide-v" style="left:8px;top:0;bottom:0"></div>
+      <div class="sel" style="left:340px;top:12px;width:280px;height:26px"></div>
+      <div class="hud" style="left:344px;top:14px;width:272px;text-align:center;background:rgba(0,0,0,.3)">NW &nbsp;&nbsp;&nbsp;&nbsp; <b>N</b> &nbsp;&nbsp;&nbsp;&nbsp; NE &nbsp;&nbsp;&nbsp;&nbsp; E</div>
+      <div class="sel" style="left:772px;top:8px;width:178px;height:74px"></div>
+      <div class="hud" style="right:14px;top:10px;text-align:right">Direction Compass<br>Potion Effects<br>Target Health</div>
+      <div class="sel" style="left:818px;top:210px;width:132px;height:30px"></div>
+      <div class="hud" style="right:14px;top:212px"><em>Biome:</em> Plains</div>
+      <div class="toolbar"><div class="btn">Reset all</div><div class="btn pri">Done</div></div>
+      <div class="hints">Drag to move &nbsp;·&nbsp; drag a corner to resize &nbsp;·&nbsp; right-click for settings<br>R resets the element under the mouse &nbsp;·&nbsp; hold Shift to skip snapping</div>
+      <div class="hotbar"></div>
+    </div></div>
+  </section>
+
+  <!-- 4 -->
+  <section class="screen">
+    <div class="eyebrow"><b>Screen 4</b><h2>Title screen</h2><span>Outlined icon buttons, a recent world, account and shortcuts.</span></div>
+    <div class="frame"><div class="stage"><div class="world"></div>
+      <div class="ob" style="left:878px;top:14px;width:30px;height:30px;border-radius:6px"><svg class="i"><use href="#full"/></svg></div>
+      <div class="ob" style="left:916px;top:14px;width:30px;height:30px;border-radius:6px;border-color:rgba(224,80,94,.9);background:rgba(160,40,52,.55)"><svg class="i"><use href="#close"/></svg></div>
+      <div class="logo-c"><img src="logo.png" alt=""><b>ROOL CLIENT</b></div>
+      <div class="ob hot" style="left:350px;top:270px;width:260px"><svg class="i"><use href="#person"/></svg>Singleplayer</div>
+      <div class="ob" style="left:350px;top:312px;width:260px"><svg class="i"><use href="#people"/></svg>Multiplayer</div>
+      <div class="ob" style="left:350px;top:354px;width:260px"><svg class="i"><use href="#globe"/></svg>Minecraft Realms</div>
+      <div class="ob" style="left:350px;top:396px;width:126px"><svg class="i"><use href="#gear"/></svg>Options</div>
+      <div class="ob" style="left:484px;top:396px;width:126px"><svg class="i"><use href="#sliders"/></svg>Mods</div>
+      <div class="ob" style="left:40px;top:270px;width:190px"><svg class="i"><use href="#play"/></svg>Quickplay</div>
+      <div class="ob card2" style="left:40px;top:312px;width:190px"><span class="gr"></span><span>New World<small>3 min ago</small></span></div>
+      <div class="ob" style="left:730px;top:270px;width:190px;justify-content:flex-start;padding-left:14px;gap:10px"><span style="width:14px;height:14px;border-radius:50%;background:var(--accent)"></span>Player</div>
+      <div class="ob" style="left:730px;top:312px;width:190px"><svg class="i"><use href="#person"/></svg>Cosmetics</div>
+      <div class="ob" style="left:730px;top:354px;width:190px"><svg class="i"><use href="#spark"/></svg>Themes</div>
+      <div class="ob" style="left:730px;top:396px;width:190px"><svg class="i"><use href="#key"/></svg>Keybinds</div>
+      <div class="dock"><div class="ob">Language</div><div class="ob">Accessibility</div><div class="ob">Friends</div></div>
+      <div style="position:absolute;left:14px;bottom:14px;display:flex;gap:7px;align-items:center;font-size:12px;font-weight:600"><img src="logo.png" alt="" style="width:14px;height:14px">Rool Client</div>
+    </div></div>
+  </section>
+
+  <div class="notes">
+    <div class="note"><h4>Layout</h4><ul>
+      <li>Panel <b>440 × 260</b> game pixels, sidebar <b>112</b></li>
+      <li>Card <b>124 × 56</b>, gap <b>6</b>, three columns</li>
+      <li>Row height <b>22</b>, control height <b>14–18</b></li>
+      <li>Corners <b>4</b> on controls, <b>5</b> on cards</li></ul></div>
+    <div class="note"><h4>Type</h4><ul>
+      <li>Menus: <b>Poppins</b> medium and semibold</li>
+      <li>HUD: the game font (Classic) or <b>Nunito</b> bold (Smooth)</li>
+      <li>Section labels bold, never the thin weight</li>
+      <li>Small text is at least <b>9</b> game pixels</li></ul></div>
+    <div class="note"><h4>Colour</h4><ul>
+      <li>Accent is the player's choice; six presets plus custom</li>
+      <li>Glass panels at <b>92%</b>, borders <b>10%</b> white</li></ul>
+      <div class="sw-row"><i style="background:#2cdd85"></i><i style="background:#4c7dff"></i><i style="background:#a78bfa"></i><i style="background:#ec4899"></i><i style="background:#f59e0b"></i><i style="background:#35d3e0"></i></div></div>
+    <div class="note"><h4>Motion</h4><ul>
+      <li>Open <b>0.22 s</b>, close <b>0.16 s</b></li>
+      <li>Page change <b>0.28 s</b>, cards <b>30 ms</b> apart</li>
+      <li>Sidebar highlight glides, hover lifts <b>2 px</b></li>
+      <li>One switch turns every animation off</li></ul></div>
+  </div>
+</div>
+
+<script>
+// the mod cards: name, line, category, icon, on?, favorite?, live HUD preview (or null)
+const CARDS = [
+  ['Zoom', 'Hold a key to zoom in', 'Camera', 'zoom', true, true, null],
+  ['Always Sprint', 'Sprint without holding', 'Movement', 'bolt', false, false, null],
+  ['Toggle Sneak', 'Tap once to keep sneaking', 'Movement', 'chev', true, false, null],
+  ['FPS', null, 'HUD', 'gauge', true, true, '119 FPS'],
+  ['Ping', null, 'HUD', 'bars', true, false, '<em>Ping:</em> 0 ms'],
+  ['Coordinates', null, 'HUD', 'pin', true, false, '<em>X:</em> 356 <em>Y:</em> 85'],
+  ['Armor Status', 'Armor and durability left', 'HUD', 'shield', false, false, null],
+  ['Biome', null, 'HUD', 'tree', true, false, '<em>Biome:</em> Plains'],
+  ['Direction Compass', 'Which way you face', 'HUD', 'compass', false, false, null]
+];
+const grid = document.getElementById('grid1');
+CARDS.forEach((c, i) => {
+  const el = document.createElement('div');
+  el.className = 'card' + (c[4] ? ' on' : '') + (i === 0 ? ' hot' : '');
+  el.innerHTML =
+    '<div class="t"><div class="ic"><svg class="i"><use href="#' + c[3] + '"/></svg></div><b>' + c[0] + '</b>' +
+    '<svg class="i h' + (c[5] ? ' fav f' : '') + '"><use href="#heart"/></svg></div>' +
+    (c[6] ? '<div class="pv">' + c[6] + '</div>' : '<div class="d">' + c[1] + '</div>') +
+    '<div class="b">' + c[2] + '<div class="tog' + (c[4] ? ' on' : '') + '"></div></div>';
+  grid.appendChild(el);
+});
+
+// scale each 960 x 540 stage to its frame
+function fit() {
+  document.querySelectorAll('.frame').forEach((f) => {
+    const s = f.clientWidth / 960;
+    f.style.height = (540 * s) + 'px';
+    f.querySelector('.stage').style.setProperty('--s', s);
+  });
+}
+fit();
+addEventListener('resize', fit);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+</script>
+</body>
+</html>

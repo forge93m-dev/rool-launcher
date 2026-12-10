@@ -1,0 +1,115 @@
+// Rewrite rules that turn the shared (26.x style) sources into Minecraft 1.21.4 style. Used for versions before the 1.21.5 rendering and
+// 1.21.9 input rewrites. Each rule is one line of text in, one line out.
+ext.legacyRules = { String line ->
+	// mouse / keyboard events: 1.21.4 passes plain numbers. The event classes are small stand-ins in dev.rool.client.compat.input.
+	line = line.replace('net.minecraft.client.input.', 'dev.rool.client.compat.input.')
+	line = line.replaceAll(/(public|protected) boolean mouseClicked\(MouseButtonEvent event, boolean doubleClick\) \{/,
+		'$1 boolean mouseClicked(double rx, double ry, int rb) { MouseButtonEvent event = new dev.rool.client.compat.input.MouseButtonEvent(rx, ry, new dev.rool.client.compat.input.MouseButtonInfo(rb, 0)); boolean doubleClick = false;')
+	line = line.replaceAll(/(public|protected) boolean mouseDragged\(MouseButtonEvent event, double dragX, double dragY\) \{/,
+		'$1 boolean mouseDragged(double rx, double ry, int rb, double dragX, double dragY) { MouseButtonEvent event = new dev.rool.client.compat.input.MouseButtonEvent(rx, ry, new dev.rool.client.compat.input.MouseButtonInfo(rb, 0));')
+	line = line.replaceAll(/(public|protected) boolean mouseReleased\(MouseButtonEvent event\) \{/,
+		'$1 boolean mouseReleased(double rx, double ry, int rb) { MouseButtonEvent event = new dev.rool.client.compat.input.MouseButtonEvent(rx, ry, new dev.rool.client.compat.input.MouseButtonInfo(rb, 0));')
+	line = line.replaceAll(/(public|protected) boolean keyPressed\(KeyEvent event\) \{/,
+		'$1 boolean keyPressed(int rk, int rs, int rm) { KeyEvent event = new dev.rool.client.compat.input.KeyEvent(rk, rs, rm);')
+	line = line.replaceAll(/(public|protected) boolean charTyped\(CharacterEvent event\) \{/,
+		'$1 boolean charTyped(char rc, int rm) { CharacterEvent event = new dev.rool.client.compat.input.CharacterEvent(rc, rm);')
+	// calls with an event as the argument
+	line = line.replaceAll(/\.mouseClicked\(((?:[A-Za-z_]\w*)(?:\((?:[^()]|\([^()]*\))*\))?), (?:doubleClick|false)\)/, '.mouseClicked($1.x(), $1.y(), $1.button())')
+	line = line.replaceAll(/\.mouseDragged\(((?:[A-Za-z_]\w*)(?:\((?:[^()]|\([^()]*\))*\))?), ([^,]+), ([^,]+)\)/, '.mouseDragged($1.x(), $1.y(), $1.button(), $2, $3)')
+	line = line.replaceAll(/\.mouseReleased\(((?:[A-Za-z_]\w*)(?:\((?:[^()]|\([^()]*\))*\))?)\)/, '.mouseReleased($1.x(), $1.y(), $1.button())')
+	line = line.replaceAll(/\.keyPressed\((event)\)/, '.keyPressed(event.key(), event.scancode(), event.modifiers())')
+	line = line.replaceAll(/\.charTyped\((event)\)/, '.charTyped((char) event.codepoint(), event.modifiers())')
+	// 2D drawing used a matrix stack with 2D calls; 1.21.4 uses the normal pose stack
+	line = line.replace('.pushMatrix()', '.pushPose()').replace('.popMatrix()', '.popPose()')
+	line = line.replace('setScreenAndShow(', 'setScreen(')
+	// render types
+	line = line.replace('net.minecraft.client.renderer.rendertype.RenderTypes', 'net.minecraft.client.renderer.RenderType')
+	line = line.replace('net.minecraft.client.renderer.rendertype.RenderType', 'net.minecraft.client.renderer.RenderType')
+	line = line.replaceAll(/\bRenderTypes\./, 'RenderType.')
+	// numbers and names that differ
+	line = line.replaceAll(/((?:Minecraft\.getInstance\(\)|this\.minecraft))\.getWindow\(\)\.getGuiScale\(\)/, 'dev.rool.client.compat.PoseCompat.guiScale($1)')
+	line = line.replace('.setPixelABGR(', '.setPixel(')
+	line = line.replace('.getInventory().getSelectedItem()', '.getInventory().getSelected()')
+	line = line.replace('.getInventory().getNonEquipmentItems()', '.getInventory().items')
+	line = line.replace('.identifier()', '.location()')
+	line = line.replace('.onPress(e)', '.onPress()')
+	line = line.replace('this.minecraft.hasShiftDown()', 'Screen.hasShiftDown()')
+	line = line.replace('embedded.init(w, h)', 'embedded.init(this.minecraft, w, h)').replace('embedded.resize(w, h)', 'embedded.resize(this.minecraft, w, h)')
+	line = line.replace('import net.minecraft.network.chat.FontDescription;', '')
+	line = line.replaceAll(/new FontDescription\.Resource\((ResourceLocation\.fromNamespaceAndPath\([^()]*\))\)/, '$1')
+	line = line.replace('old.getClientId(), old.getXuid())', 'old.getXuid(), old.getClientId(), old.getType())')
+	line = line.replaceAll(/(\w+)\.pose\(\)\.translate\(/, 'dev.rool.client.compat.PoseCompat.translate($1.pose(), ')
+	line = line.replaceAll(/(\w+)\.pose\(\)\.scale\(/, 'dev.rool.client.compat.PoseCompat.scale($1.pose(), ')
+	if (line.contains('"Cloud distance"')) return ''
+	line = line.replace('KeyMapping.Category category = new KeyMapping.Category(ResourceLocation.fromNamespaceAndPath("roolclient", "main"));', 'String category = "key.categories.roolclient";')
+	line = line.replace('import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;', 'import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;')
+	line = line.replaceAll(/HudElementRegistry\.addLast\(.+?, \(graphics, delta\) -> render\(graphics\)\);/, 'HudRenderCallback.EVENT.register((graphics, delta) -> render(graphics));')
+	line = line.replaceAll(/allowKeyPress\(screen\)\.register\(\(s, ev\) -> \{/, 'allowKeyPress(screen).register((s, evk, evs, evm) -> { dev.rool.client.compat.input.KeyEvent ev = new dev.rool.client.compat.input.KeyEvent(evk, evs, evm);')
+	line = line.replaceAll(/allowMouseClick\(screen\)\.register\(\(s, event\) -> \{/, 'allowMouseClick(screen).register((s, emx, emy, emb) -> { dev.rool.client.compat.input.MouseButtonEvent event = new dev.rool.client.compat.input.MouseButtonEvent(emx, emy, new dev.rool.client.compat.input.MouseButtonInfo(emb, 0));')
+	line = line.replace('editor.mouseClicked(new dev.rool.client.compat.input.MouseButtonEvent(cx, cy, left), false)', 'editor.mouseClicked(cx, cy, 0)')
+	line = line.replace('editor.mouseDragged(new dev.rool.client.compat.input.MouseButtonEvent(cx - 40, cy - 16, left), -40, -16)', 'editor.mouseDragged(cx - 40, cy - 16, 0, -40, -16)')
+	line = line.replace('editor.mouseReleased(new dev.rool.client.compat.input.MouseButtonEvent(cx - 40, cy - 16, left))', 'editor.mouseReleased(cx - 40, cy - 16, 0)')
+	line = line.replace('mouseClicked(new MouseButtonEvent(h.x + h.w / 2.0, h.y + h.h / 2.0, new dev.rool.client.compat.input.MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), false)', 'mouseClicked(h.x + h.w / 2.0, h.y + h.h / 2.0, InputConstants.MOUSE_BUTTON_LEFT)')
+	line = line.replace('charTyped(new dev.rool.client.compat.input.CharacterEvent(text.charAt(i)))', 'charTyped(text.charAt(i), 0)')
+	// cosmetics: skins, models and layers
+	line = line.replace('import net.minecraft.core.ClientAsset;', '')
+	line = line.replaceAll(/new ClientAsset\.ResourceTexture\((\w+), \w+\)/, '$1')
+	line = line.replace('ClientAsset.ResourceTexture', 'net.minecraft.resources.ResourceLocation').replace('ClientAsset.Texture', 'net.minecraft.resources.ResourceLocation')
+	line = line.replace('.texturePath()', '')
+	line = line.replace('skin.body()', 'skin.texture()')
+	line = line.replace('new PlayerSkin(skin.texture(), cape, skin.elytra(), skin.model(), skin.secure())', 'new PlayerSkin(skin.texture(), skin.textureUrl(), cape, skin.elytraTexture(), skin.model(), skin.secure())')
+	line = line.replace('new PlayerSkin(texture, base.cape(), base.elytra(), slim ? PlayerModelType.SLIM : PlayerModelType.WIDE, true)', 'new PlayerSkin(texture, null, base.capeTexture(), base.elytraTexture(), slim ? PlayerSkin.Model.SLIM : PlayerSkin.Model.WIDE, true)')
+	line = line.replace('import net.minecraft.world.entity.player.PlayerSkin;', 'import net.minecraft.client.resources.PlayerSkin;')
+	line = line.replace('import net.minecraft.world.entity.player.PlayerModelType;', '')
+	line = line.replace('PlayerModelType', 'PlayerSkin.Model')
+	line = line.replace('.getProfile().name()', '.getProfile().getName()').replace('.getGameProfile().name()', '.getGameProfile().getName()')
+	line = line.replace('net.minecraft.client.model.player.PlayerModel', 'net.minecraft.client.model.PlayerModel')
+	line = line.replace('.identifier()', '.location()')
+	line = line.replace('embedded.init(w, h)', 'embedded.init(this.minecraft, w, h)').replace('embedded.resize(w, h)', 'embedded.resize(this.minecraft, w, h)')
+	line = line.replaceAll(/\bAvatarRenderState\b/, 'PlayerRenderState').replaceAll(/\bAvatarRenderer\b/, 'PlayerRenderer')
+	line = line.replaceAll(/extends Model<PlayerRenderState>/, 'extends net.minecraft.client.model.EntityModel<PlayerRenderState>')
+	line = line.replace('import net.minecraft.client.renderer.SubmitNodeCollector;', 'import net.minecraft.client.renderer.MultiBufferSource;')
+	line = line.replace('SubmitNodeCollector collector', 'MultiBufferSource collector')
+	line = line.replace('public void submit(PoseStack poseStack, MultiBufferSource collector,', 'public void render(PoseStack poseStack, MultiBufferSource collector,')
+	line = line.replace('state.outlineColor', '0')
+	line = line.replaceAll(/\bModel\.Simple\b/, 'dev.rool.client.compat.SimpleModel').replace('new dev.rool.client.compat.SimpleModel(', 'new dev.rool.client.compat.SimpleModel(')
+	line = line.replace('RenderTypes::', 'RenderType::')
+	line = line.replace('import net.minecraft.world.entity.Avatar;', '').replaceAll(/\bAvatar entity\b/, 'AbstractClientPlayer entity')
+	line = line.replace('Lnet/minecraft/world/entity/Avatar;', 'Lnet/minecraft/client/player/AbstractClientPlayer;')
+	line = line.replace('animate(root, state.ageInTicks / 20f)', 'CustomModels.animate(root, state.ageInTicks / 20f)').replace('getSkin().cape()', 'getSkin().capeTexture()')
+	line = line.replace('.roolclient$blur(g)', '.roolclient$blur()')
+	return line
+}
+
+// On top of legacyRules, for Minecraft 1.21.1 and 1.21.3 and older: no render states, so the world-model code works on a small stand-in state
+ext.legacyRules11 = { String line ->
+	if (line.trim() == 'super.setupAnim(state);') return ''
+	line = line.replace('import net.minecraft.client.renderer.entity.state.PlayerRenderState;', 'import dev.rool.client.compat.PlayerRenderState;')
+	line = line.replace('net.minecraft.client.model.EntityModel<PlayerRenderState>', 'dev.rool.client.compat.StateModel')
+	line = line.replace('EntityModel<PlayerRenderState>', 'dev.rool.client.compat.StateModel')
+	line = line.replace('d.setupAnim(state);', 'd = (net.minecraft.client.model.PlayerModel) state.parent;')
+	line = line.replace('probe.polygons[0].normal()', '((dev.rool.client.compat.mixin.CubeAccessor) (Object) probe).roolclient$polygons()[0].normal')
+	line = line.replace('probe.polygons[0].vertices()', '((dev.rool.client.compat.mixin.CubeAccessor) (Object) probe).roolclient$polygons()[0].vertices')
+	line = line.replace('probe.polygons.length', '((dev.rool.client.compat.mixin.CubeAccessor) (Object) probe).roolclient$polygons().length')
+	line = line.replace('pivot.x(), pivot.y(), pivot.z()', 'pivot.x, pivot.y, pivot.z')
+	if (line.trim() == 'fp.resetPose();') line = line.replace('fp.resetPose();', 'fp.resetPose(); dev.rool.client.compat.PartCompat.reapply(fp);')
+	line = line.replace('v.u() * texWf', 'v.u * texWf').replace('v.v() * texHf', 'v.v * texHf')
+	line = line.replace('fp.setInitialPose(new net.minecraft.client.model.geom.PartPose(', 'dev.rool.client.compat.PartCompat.pose(fp, ')
+	if (line.trim().startsWith('fd[0] > 0f ? dim[0] / fd[0]')) line = line.replace(': 1f));', ': 1f);')
+	line = line.replace('.roolclient$blur()', '.roolclient$blur(0f)')
+	line = line.replaceAll(/g\.enableScissor\(/, 'dev.rool.client.compat.PoseCompat.scissor(g, ')
+	line = line.replace('.setPixel(', '.setPixelRGBA(').replace('.getPixel(', '.getPixelRGBA(').replace('getPixelsABGR(', 'getPixelsRGBA(')
+	return line
+}
+
+// Minecraft 1.21.9 and 1.21.10 are close to 1.21.11 but still use the older names of packages and of Identifier
+ext.legacyRules10 = { String line ->
+	line = line.replace('net.minecraft.client.model.player.PlayerModel', 'net.minecraft.client.model.PlayerModel')
+	line = line.replace('.identifier()', '.location()')
+	line = line.replace('embedded.init(w, h)', 'embedded.init(this.minecraft, w, h)').replace('embedded.resize(w, h)', 'embedded.resize(this.minecraft, w, h)')
+	line = line.replace('net.minecraft.client.renderer.rendertype.RenderTypes', 'net.minecraft.client.renderer.RenderType')
+	line = line.replace('net.minecraft.client.renderer.rendertype.RenderType', 'net.minecraft.client.renderer.RenderType')
+	line = line.replaceAll(/\bRenderTypes\b/, 'RenderType')
+	return line
+}
+

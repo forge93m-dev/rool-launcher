@@ -1,0 +1,33 @@
+{
+	"required": true,
+	"package": "dev.rool.client.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"CameraMixin",
+		"MouseHandlerMixin",
+		"KeyMappingMixin",
+		"PlayerSkinMixin",
+		"AvatarRendererMixin",
+		"SkinWidgetAccessor",
+		"MinecraftUserAccessor",
+		"GameRendererMixin",
+		"FreelookCameraMixin",
+		"FreelookTurnMixin",
+		"ScreenInvoker",
+		"TitleBackgroundMixin",
+		"AvatarRenderStateMixin",
+		"LivingRendererAccessor",
+		"LogoRendererMixin",
+		"SplashRendererMixin",
+		"ButtonSkinMixin",
+		"ScreenBackgroundMixin",
+		"ChatTweaksMixin",
+		"OwnNameMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}
