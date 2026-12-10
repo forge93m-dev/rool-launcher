@@ -118,17 +118,33 @@ document.addEventListener('pointerdown', (e) => {
 });
 
 /* ---------------------------------------------------------------- updates */
-// A small banner when a newer launcher is announced. Checked at start and every few hours.
+// A banner when a newer launcher is released on GitHub. One click downloads it, installs it and restarts the launcher.
 async function checkForUpdates() {
   let info;
   try { info = await api.checkUpdates(); } catch { return; }
   const old = document.getElementById('update-banner');
+  if (old && old.dataset.busy) return; // do not replace the banner while an update is installing
   if (old) old.remove();
   if (!info || !info.available) return;
-  const banner = h('div', { id: 'update-banner', role: 'status' },
-    h('span', {}, h('b', {}, 'Rool Launcher ' + info.latest + ' is available'), info.notes ? ' · ' + info.notes : ''),
-    info.url ? h('button', { class: 'btn sm primary', onClick: () => api.openUrl(info.url).catch((e) => toast(cleanErr(e), 'error')) }, 'Download') : null,
-    h('button', { class: 'icon-btn', 'aria-label': 'Dismiss', onClick: () => banner.remove() }, icon('close')));
+  const label = h('span', {}, h('b', {}, 'Rool Launcher ' + info.latest + ' is available'), info.notes ? ' · ' + info.notes : '');
+  const btn = h('button', { class: 'btn sm primary', onClick: install }, info.canInstall ? 'Update now' : 'Download');
+  const banner = h('div', { id: 'update-banner', role: 'status' }, label, btn,
+    h('button', { class: 'icon-btn', 'aria-label': 'Dismiss', onClick: () => { if (!banner.dataset.busy) banner.remove(); } }, icon('close')));
+  async function install() {
+    banner.dataset.busy = '1';
+    btn.disabled = true;
+    btn.textContent = info.canInstall ? 'Downloading…' : 'Opening…';
+    const off = api.onUpdateProgress((pct) => { btn.textContent = pct >= 100 ? 'Installing…' : 'Downloading ' + pct + '%'; });
+    try {
+      await api.installUpdate(); // on success the launcher closes and the installer restarts it
+      if (!info.canInstall) { delete banner.dataset.busy; btn.disabled = false; btn.textContent = 'Download'; }
+    } catch (e) {
+      delete banner.dataset.busy;
+      btn.disabled = false;
+      btn.textContent = 'Try again';
+      toast(cleanErr(e), 'error', 7000);
+    } finally { off(); }
+  }
   document.getElementById('app').prepend(banner);
 }
 setInterval(checkForUpdates, 6 * 3600 * 1000);

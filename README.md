@@ -63,3 +63,11 @@ The launcher adds these to Rool Client profiles, in sets you can switch off one 
 - **Crash tools:** Not Enough Crashes, Debugify, spark
 
 OneConfig and the mods that need it are not used.
+
+## Releasing an update
+
+The launcher checks the newest GitHub release at start and every six hours. When it is newer than the running version, the main screen shows an **Update now** button that downloads the installer, installs it and restarts the launcher (Windows and Linux; macOS builds open the release page instead).
+
+1. Raise `version` in `package.json` (for example `0.2.1`).
+2. Run `$env:GH_TOKEN = (gh auth token); npm run release` (PowerShell). It builds the client jars and the installer, then publishes a GitHub release with the installer and `latest.yml`, which the launcher needs to update itself.
+3. Open the release on GitHub and make sure it is published, not a draft.

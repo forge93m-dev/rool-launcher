@@ -1,6 +1,6 @@
 {
   "name": "rool-launcher",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A cross-platform Minecraft launcher",
   "main": "dist/main.js",
   "scripts": {
@@ -10,7 +10,8 @@
     "build:client": "node scripts/build-client.js",
     "test": "tsc && node --test test/*.test.js",
     "bump:minecraft": "node scripts/bump-minecraft.js",
-    "check:game": "node scripts/game-check.js"
+    "check:game": "node scripts/game-check.js",
+    "release": "npm run build:client && tsc && electron-builder --publish always"
   },
   "build": {
     "appId": "dev.rool.launcher",
@@ -57,7 +58,15 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Rool Launcher",
       "deleteAppDataOnUninstall": false
-    }
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "forge93m-dev",
+        "repo": "rool-launcher",
+        "releaseType": "release"
+      }
+    ]
   },
   "devDependencies": {
     "@types/adm-zip": "^0.5.8",
@@ -67,6 +76,11 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
-    "adm-zip": "^0.6.1"
+    "adm-zip": "^0.6.1",
+    "electron-updater": "^6.8.11"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/forge93m-dev/rool-launcher.git"
   }
 }

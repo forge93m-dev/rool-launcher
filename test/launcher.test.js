@@ -19,30 +19,33 @@ test('compareVersions orders dotted versions', () => {
   assert.ok(compareVersions('2', '1.99.99') > 0);
 });
 
-test('checkUpdates reads /v1/updates and only trusts https links', async () => {
-  let answer = { launcher: { version: '0.2.0', url: 'https://example.com/get', notes: 'New skins page' } };
+test('checkUpdates reads the latest GitHub release and only trusts https links', async () => {
+  let status = 200;
+  let answer = { tag_name: 'v0.2.0', html_url: 'https://github.com/o/r/releases/tag/v0.2.0', body: '## New\n* skins page' };
   const srv = http.createServer((req, res) => {
+    assert.strictEqual(req.url, '/repos/o/r/releases/latest');
+    res.statusCode = status;
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify(answer));
   });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const base = 'http://127.0.0.1:' + srv.address().port;
   try {
-    const newer = await checkUpdates(base, '0.1.0');
+    const newer = await checkUpdates('o/r', '0.1.0', base);
     assert.strictEqual(newer.available, true);
-    assert.strictEqual(newer.url, 'https://example.com/get');
-    answer = { launcher: { version: '0.1.0', url: 'javascript:alert(1)' } };
-    const same = await checkUpdates(base, '0.1.0');
-    assert.strictEqual(same.available, false);
-    assert.strictEqual(same.url, undefined);
-    answer = { launcher: { version: '9.0.0', url: 'http://insecure.example' } };
-    assert.strictEqual((await checkUpdates(base, '0.1.0')).url, undefined, 'plain http links are dropped');
+    assert.strictEqual(newer.latest, '0.2.0');
+    assert.strictEqual(newer.url, 'https://github.com/o/r/releases/tag/v0.2.0');
+    assert.match(newer.notes, /skins page/);
+    assert.strictEqual((await checkUpdates('o/r', '0.2.0', base)).available, false);
+    answer = { tag_name: 'v9.0.0', html_url: 'http://insecure.example' };
+    assert.strictEqual((await checkUpdates('o/r', '0.1.0', base)).url, undefined, 'plain http links are dropped');
+    status = 404; // no release yet
+    const none = await checkUpdates('o/r', '0.1.0', base);
+    assert.strictEqual(none.available, false);
+    assert.strictEqual(none.checked, true);
   } finally {
     srv.close();
   }
-  const offline = await checkUpdates('http://127.0.0.1:1', '0.1.0');
-  assert.strictEqual(offline.checked, false);
-  assert.strictEqual(offline.available, false);
 });
 
 test('share codes survive a round trip and damaged ones are refused', () => {

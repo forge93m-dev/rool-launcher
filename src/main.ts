@@ -15,7 +15,8 @@ import { analyzeCrash, findModFile, Fix } from './crash';
 import { backupWorlds, childPath, listBackups, listShots, listWorlds, restoreBackup } from './library';
 import { decodeShare, encodeShare, SharedProfile } from './share';
 import { CLIENT_JAR_NAME, CLIENT_MC, CLIENT_VERSIONS, clientAvailable, clientSupports, pinTooOldForClient, syncRoolClient } from './roolclient';
-import { checkUpdates } from './updates';
+import { checkUpdates, RELEASES_REPO } from './updates';
+import { autoUpdater } from 'electron-updater';
 import * as res from './resources';
 import * as archive from './archive';
 import * as foreign from './foreign';
@@ -925,7 +926,35 @@ function registerIpc() {
   ipcMain.handle('server:ping', (_e, address: string) => ping(address));
 
   /* ---- updates ---- */
-  ipcMain.handle('update:check', () => checkUpdates(COSMETICS_SERVER, app.getVersion()));
+  // Packaged builds on Windows and Linux update themselves from the GitHub release. macOS builds are unsigned, which blocks that, so they open the release page.
+  const canSelfUpdate = app.isPackaged && process.platform !== 'darwin';
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
+  autoUpdater.on('download-progress', (p) => send('update-progress', Math.round(p.percent)));
+  let updateUrl: string | undefined;
+  let installing = false;
+  ipcMain.handle('update:check', async () => {
+    const info = await checkUpdates(RELEASES_REPO, app.getVersion());
+    updateUrl = info.url;
+    return { ...info, canInstall: canSelfUpdate };
+  });
+  ipcMain.handle('update:install', async () => {
+    if (!canSelfUpdate) {
+      if (updateUrl) await shell.openExternal(updateUrl);
+      return 'opened';
+    }
+    if (installing) return 'busy';
+    installing = true;
+    try {
+      const found = await autoUpdater.checkForUpdates();
+      if (!found?.isUpdateAvailable) throw new Error('This release has no installer for your system yet');
+      await autoUpdater.downloadUpdate();
+      setImmediate(() => autoUpdater.quitAndInstall(true, true));
+      return 'installing';
+    } finally {
+      installing = false;
+    }
+  });
   ipcMain.handle('open:url', (_e, url: string) => {
     if (!/^https:\/\//.test(String(url))) throw new Error('Only secure links can be opened');
     return shell.openExternal(String(url));

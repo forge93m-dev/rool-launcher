@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('api', {
   deleteServer: (id: string) => ipcRenderer.invoke('server:delete', id),
   ping: (address: string) => ipcRenderer.invoke('server:ping', address),
   checkUpdates: () => ipcRenderer.invoke('update:check'),
+  onUpdateProgress: on('update-progress'),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
   openUrl: (url: string) => ipcRenderer.invoke('open:url', url),
   modsContext: (id: string) => ipcRenderer.invoke('mods:context', id),
   modsSearch: (profileId: string, query: string, offset: number) => ipcRenderer.invoke('mods:search', { profileId, query, offset }),

@@ -1,5 +1,4 @@
-// Checks whether a newer launcher exists. The answer comes from a small JSON file on the cosmetics server
-// (/v1/updates), which the owner edits when a new version is ready.
+// Checks whether a newer launcher exists: the newest GitHub release of the project, compared with the running version.
 
 export interface UpdateInfo {
   checked: boolean;
@@ -9,6 +8,8 @@ export interface UpdateInfo {
   url?: string;
   notes?: string;
   error?: string;
+  /** True when the launcher can download and install the update itself. */
+  canInstall?: boolean;
 }
 
 /** Compares dotted versions like 1.10.2 and 1.9: positive when a is newer than b. */
@@ -22,15 +23,21 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-export async function checkUpdates(serverUrl: string, current: string): Promise<UpdateInfo> {
+/** The GitHub repository whose releases announce new launcher versions. */
+export const RELEASES_REPO = 'forge93m-dev/rool-launcher';
+
+/** Asks GitHub for the newest published release. Drafts and pre-releases are never offered. */
+export async function checkUpdates(repo: string, current: string, api = 'https://api.github.com'): Promise<UpdateInfo> {
   try {
-    const res = await fetch(serverUrl.replace(/\/+$/, '') + '/v1/updates', { signal: AbortSignal.timeout(6000) });
-    if (!res.ok) throw new Error('The update server answered ' + res.status);
-    const data = (await res.json()) as { launcher?: { version?: string; url?: string; notes?: string } };
-    const l = data.launcher;
-    if (!l || typeof l.version !== 'string') return { checked: true, available: false, current };
-    const url = typeof l.url === 'string' && /^https:\/\//.test(l.url) ? l.url : undefined; // only secure links are ever opened
-    return { checked: true, available: compareVersions(l.version, current) > 0, current, latest: l.version, url, notes: typeof l.notes === 'string' ? l.notes.slice(0, 400) : undefined };
+    const res = await fetch(`${api}/repos/${repo}/releases/latest`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'rool-launcher' }, signal: AbortSignal.timeout(8000) });
+    if (res.status === 404) return { checked: true, available: false, current }; // nothing released yet
+    if (!res.ok) throw new Error('GitHub answered ' + res.status);
+    const r = (await res.json()) as { tag_name?: string; html_url?: string; body?: string };
+    if (typeof r.tag_name !== 'string') return { checked: true, available: false, current };
+    const latest = r.tag_name.replace(/^v/i, '');
+    const url = typeof r.html_url === 'string' && /^https:\/\//.test(r.html_url) ? r.html_url : undefined; // only secure links are ever opened
+    const notes = typeof r.body === 'string' ? r.body.replace(/[#*`>\r\n]+/g, ' ').trim().slice(0, 300) : undefined;
+    return { checked: true, available: compareVersions(latest, current) > 0, current, latest, url, notes: notes || undefined };
   } catch (e) {
     return { checked: false, available: false, current, error: (e as Error).message };
   }
