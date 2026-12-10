@@ -557,6 +557,22 @@ function profileModal(existing) {
   setTimeout(() => name.focus(), 120);
 }
 
+/** The end of a result list. When it scrolls near the screen the next batch loads by itself, so the list never ends. */
+function endlessEnd(load) {
+  const el = h('div', { class: 'bc-more bc-end' }, h('span', { class: 'spinner sm' }));
+  let fired = false;
+  requestAnimationFrame(() => {
+    const root = el.closest('.page');
+    if (!root || !el.isConnected) return;
+    const io = new IntersectionObserver((entries) => {
+      if (fired || !entries.some((e) => e.isIntersecting)) return;
+      fired = true; io.disconnect(); load();
+    }, { root, rootMargin: '0px 0px 700px 0px' });
+    io.observe(el);
+  });
+  return el;
+}
+
 /* ------------------------------------------------------------------- MODS */
 const MODS = { updates: {}, updating: new Set(), tab: 'browse', query: '', results: [], total: 0, installed: [], busy: new Set(), done: new Set(), ctx: null, timer: null, seq: 0, error: '' };
 
@@ -706,7 +722,7 @@ async function renderResources(kind = 'resourcepack') {
       const busy = RES.busy.has(key);
       return browseCard(m, i, h('button', { class: 'btn sm' + (done ? '' : ' primary'), disabled: busy || done, onClick: () => installPack(m, key) }, busy ? h('span', { class: 'spinner sm' }) : null, done ? 'Downloaded ✓' : busy ? 'Downloading' : 'Download'));
     });
-    if (RES.results.length < RES.total) cards.push(h('button', { class: 'btn bc-more', onClick: () => runSearch(true) }, 'Load more'));
+    if (RES.results.length < RES.total) cards.push(endlessEnd(() => runSearch(true)));
     list.replaceChildren(...cards);
     list.classList.add('bgrid');
   };
@@ -819,7 +835,7 @@ async function renderMods() {
       const busy = MODS.busy.has(m.id);
       return browseCard(m, i, h('button', { class: 'btn sm' + (done ? '' : ' primary'), disabled: busy || done, onClick: () => installMod(m) }, busy ? h('span', { class: 'spinner sm' }) : null, done ? 'Installed ✓' : busy ? 'Installing' : 'Install'));
     });
-    if (MODS.results.length < MODS.total) cards.push(h('button', { class: 'btn bc-more', onClick: () => runSearch(true) }, 'Load more'));
+    if (MODS.results.length < MODS.total) cards.push(endlessEnd(() => runSearch(true)));
     list.replaceChildren(...cards);
     list.classList.add('bgrid');
   };
@@ -1254,7 +1270,7 @@ function renderPacks() {
       if (busy) card.querySelector('.bc-body').append(h('div', { class: 'bar', style: 'height:6px' }, bar), label);
       return card;
     });
-    if (PACKS.results.length < PACKS.total) cards.push(h('button', { class: 'btn bc-more', disabled: !!PACKS.busy, onClick: () => run(true) }, 'Load more'));
+    if (PACKS.results.length < PACKS.total) cards.push(endlessEnd(() => { if (!PACKS.busy) run(true); }));
     list.replaceChildren(...cards);
     list.classList.add('bgrid');
   };
