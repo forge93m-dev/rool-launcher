@@ -906,3 +906,15 @@ main { height: 100%; }
 /* A small window: the skin stays, smaller and further right, and the text makes room for it */
 @media (max-width: 1100px) { #page-play { overflow-x: clip; } #page-play .stage { right: 24px; width: 250px; } #page-play .stage::before { width: 240px; height: 240px; } #page-play .stage::after { width: 150px; height: 150px; } #page-play .hero-top, #page-play .launch-row, #page-play .progress-wrap, #page-play .console { max-width: calc(100% - 270px); } #page-play > .hero { padding: 0 40px 48px; } }
 @media (max-width: 1000px) { #page-play .stage { right: 8px; width: 200px; } #page-play .hero-top, #page-play .launch-row, #page-play .progress-wrap, #page-play .console { max-width: calc(100% - 210px); } #page-play .stage::before { width: 200px; height: 200px; } #page-play .stage::after { width: 130px; height: 130px; } #update-banner { top: 14px; right: 150px; } }
+
+/* A big window: everything grows with it and the skin moves in from the edge, so the screen does not look empty */
+@media (min-width: 1500px) {
+  #page-play > .hero { padding: 0 clamp(96px, 7vw, 170px) clamp(64px, 8vh, 110px); }
+  #page-play .hero h2 { font-size: clamp(76px, 5.6vw, 128px); line-height: 1; }
+  #page-play .kicker { font-size: 14px; }
+  #page-play .stage { right: 14%; top: 7%; width: clamp(380px, 24vw, 520px); height: 76%; }
+  #page-play .stage::before { width: clamp(340px, 21vw, 460px); height: clamp(340px, 21vw, 460px); }
+  #page-play .stage::after { width: clamp(220px, 13.5vw, 300px); height: clamp(220px, 13.5vw, 300px); }
+  #page-play .hero-top, #page-play .launch-row, #page-play .progress-wrap, #page-play .console { max-width: min(860px, calc(100% - 760px)); }
+  #page-play .play-btn { min-width: 240px; padding: 22px 44px; font-size: 17px; }
+}

@@ -253,7 +253,7 @@ function buildPlay() {
     PLAY.progress, PLAY.console), PLAY.servers);
   document.addEventListener('mousedown', (e) => { if (!PLAY.profiles.contains(e.target) && !PLAY.instBtn.contains(e.target)) PLAY.profiles.classList.remove('open'); });
   renderPlay(false);
-  registerModel(PLAY.stage, 9);
+  registerModel(PLAY.stage, 9, true);
 }
 
 function renderPlay(animate = true) {
@@ -1017,7 +1017,8 @@ function makeBox(img, s, [uv, w, hgt, d, grow = 0, mirror = false]) {
 
 function renderModel(el, size) {
   if (size) el._s = size;
-  const s = el._s;
+  // A model marked 'fit' (the big one on the Play page) grows with its box, so it does not look lost in a big window.
+  const s = el._fit && el.clientHeight > 0 ? Math.max(el._s, Math.min(16, Math.round(el.clientHeight * 0.52 / 32))) : el._s;
   const img = S.skin || S.defSkin;
   if (!img) return;
   const legacy = img.height === img.width / 2;
@@ -1088,7 +1089,9 @@ async function loadDefaultSkin() {
   refreshModels();
 }
 
-function registerModel(el, size) { MODELS.add(el); renderModel(el, size); }
+function registerModel(el, size, fit) { el._fit = !!fit; MODELS.add(el); renderModel(el, size); }
+let fitTimer = 0;
+window.addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = setTimeout(() => { for (const el of MODELS) if (el._fit && el.isConnected) renderModel(el); }, 120); });
 function refreshModels() {
   for (const el of MODELS) { if (!el.isConnected) MODELS.delete(el); else renderModel(el); }
 }
@@ -1712,35 +1715,6 @@ function segmented(options, key) {
   return seg;
 }
 
-// Switch for the speed-up mods that come with Rool Client profiles.
-function perfRow() {
-  const on = S.cfg.performanceBundle !== false;
-  const t = h('div', { class: 'toggle' + (on ? ' on' : ''), role: 'switch' });
-  t.addEventListener('click', () => {
-    const next = !t.classList.contains('on');
-    t.classList.toggle('on', next);
-    save('performanceBundle', next);
-  });
-  return h('div', { class: 'field row-field' },
-    h('label', {}, 'Performance mods', h('small', {}, 'Adds Sodium, Lithium, FerriteCore, ImmediatelyFast, Entity Culling, More Culling, BadOptimizations, Krypton, Dynamic FPS, LambDynamicLights, Fast Server Pings, Ixeris and Slipstream to Rool Client profiles for more FPS')), t);
-}
-
-// A switch for one set of mods that ship next to Rool Client. Each set can be turned off on its own.
-function bundleRow(key, title, text) {
-  const on = S.cfg[key] !== false;
-  const t = h('div', { class: 'toggle' + (on ? ' on' : ''), role: 'switch' });
-  t.addEventListener('click', () => {
-    const next = !t.classList.contains('on');
-    t.classList.toggle('on', next);
-    save(key, next);
-  });
-  return h('div', { class: 'field row-field' }, h('label', {}, title, h('small', {}, text)), t);
-}
-const qualityRow = () => bundleRow('qualityBundle', 'Quality of life mods', 'AppleSkin, Jade, Mouse Tweaks, Inventory Profiles Next, Chat Heads, Chat Animation, Held Item Info, Xaero minimap and world map, Enchantment Descriptions, Resourcify');
-const visualRow = () => bundleRow('visualBundle', 'Visual mods', 'Wavey Capes, 3D Skin Layers, Item Physics, BetterGrass');
-const utilityRow = () => bundleRow('utilityBundle', 'Utility mods', 'Gamma Utils (fullbright), Scroll Tweaks, Effect Timer, Status Effect Bars, Controlling, No Chat Reports');
-const crashRow = () => bundleRow('crashBundle', 'Crash tools', 'Not Enough Crashes, Debugify, spark');
-
 // Total time in the game and which profile is played most, from the play time the launcher keeps per profile.
 function playStats() {
   const played = S.cfg.profiles.filter((p) => p.playTime).sort((x, y) => y.playTime - x.playTime);
@@ -1804,7 +1778,6 @@ function renderSettings() {
       h('div', { class: 'group', style: '--i:0' }, h('h3', {}, 'Account'),
         h('div', { class: 'field' }, h('label', {}, 'Username', h('small', {}, '3–16 letters, numbers, underscores')), h('div', { class: 'inline' }, name, saveName)), skinRow()),
       h('div', { class: 'group', style: '--i:1' }, h('h3', {}, 'Performance'), autoRow, ramMax.el, ramMin.el),
-      h('div', { class: 'group', style: '--i:1' }, h('h3', {}, 'Rool Client · defaults for new instances'), perfRow(), qualityRow(), visualRow(), utilityRow(), crashRow()),
       h('div', { class: 'group', style: '--i:2' }, h('h3', {}, 'Java'),
         h('div', { class: 'field' }, h('label', {}, 'Java executable', h('small', {}, 'Leave empty for automatic')),
           h('div', { class: 'inline' }, java,
