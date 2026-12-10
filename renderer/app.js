@@ -557,6 +557,34 @@ function profileModal(existing) {
   setTimeout(() => name.focus(), 120);
 }
 
+/** An image that fades in when it has loaded, instead of popping in. */
+function fadeIn(img) {
+  img.classList.add('fade-img');
+  const show = () => img.classList.add('in');
+  img.addEventListener('load', show);
+  if (img.complete && img.naturalWidth) show();
+  return img;
+}
+
+/**
+ * Lists are redrawn all the time (a new batch of results, one install, one click on a version). The cards that arrive in a
+ * list that has been on screen for a while must not fade in again, or the whole list blinks: they get .nofade.
+ */
+(() => {
+  const born = new WeakMap();
+  const skip = '.skel-list, .skel-grid, .skel, .vempty, .empty';
+  new MutationObserver((muts) => {
+    const now = performance.now();
+    for (const m of muts) {
+      const real = [...m.addedNodes].filter((n) => n.nodeType === 1 && !n.matches(skip));
+      if (!real.length) continue;
+      const t = born.get(m.target);
+      if (t === undefined) { born.set(m.target, now); continue; }
+      if (now - t > 900) real.forEach((n) => { if (!n.dataset.fresh) n.classList.add('nofade'); });
+    }
+  }).observe(document.body, { childList: true, subtree: true });
+})();
+
 /**
  * Keeps the cards of a result list between redraws. A card is only built again when its state (the sig) changed, and the
  * list only touches the cards that differ, so a new batch of results or one install does not make every card blink.
@@ -581,7 +609,7 @@ function reconcileList(list, els) {
     if (c) {
       if (c.classList.contains('bcard')) el.classList.add('nofade'); // a card that changes state must not fade in again
       c.replaceWith(el);
-    } else list.append(el);
+    } else { el.dataset.fresh = '1'; list.append(el); } // new at the end of the list: it may fade in
   });
   for (let i = els.length; i < cur.length; i++) cur[i].remove();
 }
@@ -607,11 +635,11 @@ const MODS = { updates: {}, updating: new Set(), tab: 'browse', query: '', resul
 
 const fmtNum = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'K' : String(n));
 const modIcon = (url, name) =>
-  url ? h('img', { class: 'mod-icon', src: url, alt: '', loading: 'lazy' }) : h('div', { class: 'mod-icon ph' }, (name || '?')[0].toUpperCase());
+  url ? fadeIn(h('img', { class: 'mod-icon', src: url, alt: '', loading: 'lazy' })) : h('div', { class: 'mod-icon ph' }, (name || '?')[0].toUpperCase());
 
 /** An installed mod or pack as a square card: icon, name, details and its switch, update and remove buttons. */
 function installedCard(i, { iconEl, title, sub, note, on, toggleTitle, onToggle, onRemove, update }) {
-  return h('div', { class: 'bcard icard' + (on ? '' : ' off'), style: `--i:${Math.min(i, 12)}` },
+  return h('div', { class: 'bcard icard' + (on ? '' : ' off'), style: `--i:${i % 8}` },
     h('div', { class: 'ic-top' }, iconEl, note ? h('em', { class: 'ic-note', title: note }, note) : null),
     h('div', { class: 'ic-text' }, h('b', { title }, title), h('span', { title: sub }, sub)),
     h('div', { class: 'ic-foot' },
@@ -648,8 +676,8 @@ const sinceMs = (t) => {
 const tagName = (t) => ({ neoforge: 'NeoForge', 'client or server': 'Client or server' }[t.toLowerCase()] || t.charAt(0).toUpperCase() + t.slice(1).replace(/-/g, ' '));
 /** A project from Modrinth as a card: banner, icon, name, text, tags, numbers and one action button. */
 function browseCard(m, i, button) {
-  return h('div', { class: 'bcard', style: `--i:${Math.min(i, 12)}` },
-    h('div', { class: 'bc-banner' }, m.banner ? h('img', { src: m.banner, alt: '', loading: 'lazy', onError: (e) => e.currentTarget.remove() }) : null),
+  return h('div', { class: 'bcard', style: `--i:${i % 8}` },
+    h('div', { class: 'bc-banner' }, m.banner ? fadeIn(h('img', { src: m.banner, alt: '', loading: 'lazy', onError: (e) => e.currentTarget.remove() })) : null),
     h('div', { class: 'bc-body' },
       h('div', { class: 'bc-head' }, modIcon(m.icon, m.title), h('div', { class: 'bc-title' }, h('b', { title: m.title }, m.title), h('small', {}, 'by ' + m.author))),
       h('p', { class: 'bc-desc' }, m.description),

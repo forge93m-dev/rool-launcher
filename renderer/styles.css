@@ -930,3 +930,11 @@ main { height: 100%; }
 .bc-tags { flex-wrap: wrap; max-height: 26px; overflow: hidden; }
 .bc-end { display: grid; place-items: center; min-height: 64px; aspect-ratio: auto; border: 0; background: none; box-shadow: none; }
 .bcard.nofade { animation: none; }
+
+/* Smoother arrival: a short, soft rise; cards of one batch follow each other closely; images fade in; redrawn cards stay still */
+@keyframes item-in { from { opacity: 0; transform: translateY(10px) scale(0.985); } }
+.bcard { animation: item-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; animation-delay: calc(var(--i, 0) * 32ms); }
+.fade-img { opacity: 0; transition: opacity 0.45s ease; }
+.fade-img.in { opacity: 1; }
+.mod-row.nofade, .card.nofade, .lib-item.nofade, .res-card.nofade, .vitem.nofade, .server-row.nofade, .skin-card.nofade, .shot.nofade, .mod-card.nofade, .bcard.nofade { animation: none; }
+.bc-banner img.fade-img { transition: transform 0.6s var(--ease-out), opacity 0.45s ease; }
