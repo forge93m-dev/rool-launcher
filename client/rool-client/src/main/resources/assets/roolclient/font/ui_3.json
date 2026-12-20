@@ -2,7 +2,7 @@
 	"providers": [
 		{
 			"type": "ttf",
-			"file": "roolclient:poppins_medium.ttf",
+			"file": "roolclient:outfit_semibold.ttf",
 			"size": 9.0,
 			"oversample": 3.0,
 			"shift": [

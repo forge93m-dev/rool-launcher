@@ -56,12 +56,14 @@ public final class Features {
 			List.of(
 				Feature.Setting.mode("Style", Look.LABELS, Look::preset, i -> RoolClient.config.setNumber("look.preset", (float) i)),
 				Feature.Setting.mode("Strength", Look.STRENGTHS, Look::strength, i -> RoolClient.config.setNumber("look.strength", (float) i)),
-				Feature.Setting.toggle("Glow around bright things", () -> RoolClient.config.flag("look.glow", true), v -> RoolClient.config.setFlag("look.glow", v)))));
+				Feature.Setting.toggle("Glow around bright things", () -> RoolClient.config.flag("look.glow", false), v -> RoolClient.config.setFlag("look.glow", v)))));
 		l.add(new Feature.Simple("nameplates", "Nameplates", "Choose how big the names above players and mobs are, and see your own name in third person.", Feature.Category.VISUALS, Items.NAME_TAG,
 			() -> RoolClient.config.flag("nameplates", false), v -> RoolClient.config.setFlag("nameplates", v),
 			List.of(
 				Feature.Setting.slider("Size", 0.5, 2.0, () -> RoolClient.config.number("nameplates.size", 1f), v -> RoolClient.config.setNumber("nameplates.size", (float) v), "%.2fx"),
 				Feature.Setting.toggle("Show my own name in third person", () -> RoolClient.config.flag("nameplates.own", false), v -> RoolClient.config.setFlag("nameplates.own", v)))));
+		l.add(new Feature.Simple("ownname", "Own Nameplate", "Shows your own name above you when you look at yourself in third person.", Feature.Category.VISUALS, Items.PLAYER_HEAD,
+			() -> RoolClient.config.flag("ownname", true), v -> RoolClient.config.setFlag("ownname", v), List.of()));
 		l.add(new Feature.Simple("scenery", "Sky and Scenery", "Clouds and the blending of biome colours (grass, leaves and water) between neighbouring biomes.", Feature.Category.VISUALS, Items.LILY_PAD,
 			() -> true, v -> { }, List.of(
 				Feature.Setting.mode("Clouds", new String[] {"Off", "Fast", "Fancy"}, () -> net.minecraft.client.Minecraft.getInstance().options.cloudStatus().get().ordinal(), i -> net.minecraft.client.Minecraft.getInstance().options.cloudStatus().set(net.minecraft.client.CloudStatus.values()[Math.max(0, Math.min(2, i))])),

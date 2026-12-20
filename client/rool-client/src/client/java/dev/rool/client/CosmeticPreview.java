@@ -152,6 +152,13 @@ public final class CosmeticPreview {
 	}
 
 	/** One cosmetic on its own; models made in Blockbench are found by their id. */
+	/** The picture of the player's own skin. */
+	public static Identifier skinTexture() {
+		PlayerSkin skin = LocalSkin.current();
+		ClientAsset.Texture bodyTexture = skin.body();
+		return bodyTexture.texturePath();
+	}
+
 	public static void item(GuiGraphicsExtractor g, String type, String id, Identifier texture, int x0, int y0, int x1, int y1, float menuScale) {
 		if (CustomModels.has(id)) {
 			ensure();

@@ -19,7 +19,7 @@ const STRENGTHS = { 1: 0.5, 2: 1.0, 3: 1.5 };
 
 const GLOW = { vivid: 0.30, cinematic: 0.28, warm: 0.25, cool: 0.18, soft: 0.50 };
 const pass = (frag, inputs, output, uniforms) => ({ vertex_shader: 'minecraft:core/screenquad', fragment_shader: frag, inputs, output, ...(uniforms ? { uniforms } : {}) });
-const blur = (dir, input, output) => pass('minecraft:post/box_blur', [{ sampler_name: 'In', target: input, bilinear: true }], output, { BlurConfig: [{ name: 'BlurDir', type: 'vec2', value: dir }, { name: 'Radius', type: 'float', value: 14.0 }] });
+const blur = (dir, input, output) => pass('minecraft:post/box_blur', [{ sampler_name: 'In', target: input, bilinear: true }], output, { BlurConfig: [{ name: 'BlurDir', type: 'vec2', value: dir }, { name: 'Radius', type: 'float', value: 6.0 }] });
 
 for (const [name, p] of Object.entries(PRESETS)) {
   for (const [level, k] of Object.entries(STRENGTHS)) {

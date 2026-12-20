@@ -24,7 +24,29 @@ public final class HudManager {
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("roolclient", "hud"), (graphics, delta) -> render(graphics));
 	}
 
+	/** When the loading screen of a world was last drawn; the world then fades in from its dark. */
+	public static volatile long loadingSeen;
+
+	private static void worldFade(GuiGraphicsExtractor g) {
+		if (loadingSeen == 0) {
+			return;
+		}
+		Minecraft mc = Minecraft.getInstance();
+		if (Compat.screen(mc) != null) {
+			return;
+		}
+		float el = (System.nanoTime() - loadingSeen) / 1_000_000_000f;
+		if (el > 1.2f) {
+			loadingSeen = 0;
+			return;
+		}
+		float t = Math.max(0f, Math.min(1f, (el - 0.2f) / 0.9f));
+		float a = 1f - (1f - (1f - t) * (1f - t) * (1f - t)); // eases out: the dark leaves quickly at first, then slowly
+		g.fill(0, 0, g.guiWidth(), g.guiHeight(), (Math.round(a * 255) << 24) | 0x0A0D12);
+	}
+
 	private static void render(GuiGraphicsExtractor g) {
+		worldFade(g);
 		nextFrame();
 		long started = Prof.start();
 		try {

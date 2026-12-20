@@ -20,10 +20,10 @@ def legacyRulesFn = ext.legacyRules
 def legacyRules11Fn = ext.legacyRules11
 def legacyRules10Fn = ext.legacyRules10
 def targets = [
-	'1.21.4': [api: '0.119.4+1.21.4', compat: 'v1_21_4', mod: '~1.21.4', java: 21, obf: true, oldGui: true, rl: true, legacy: true, replaces: ['**/mixin/ButtonSkinMixin.java', '**/mixin/ScreenBackgroundMixin.java', '**/mixin/ScreenInvoker.java']],
-	'1.21.1': [api: '0.116.19+1.21.1', compat: 'v1_21_1', mod: '~1.21.1', java: 21, obf: true, oldGui: true, rl: true, legacy: true, pre212: true, replaces: ['**/mixin/ButtonSkinMixin.java', '**/mixin/ScreenBackgroundMixin.java', '**/mixin/ScreenInvoker.java', '**/CosmeticLayer.java', '**/mixin/AvatarRenderStateMixin.java', '**/mixin/AvatarRendererMixin.java', '**/mixin/OwnNameMixin.java']],
-	'1.21.11': [api: '0.141.7+1.21.11', compat: 'v1_21_11', mod: '~1.21.11', java: 21, obf: true, oldGui: true],
-	'1.21.10': [api: '0.138.4+1.21.10', compat: 'v1_21_10', mod: '>=1.21.9 <=1.21.10', java: 21, obf: true, oldGui: true, rl: true, mid: true, replaces: ['**/mixin/ButtonSkinMixin.java']],
+	'1.21.4': [api: '0.119.4+1.21.4', compat: 'v1_21_4', mod: '~1.21.4', java: 21, obf: true, oldGui: true, rl: true, legacy: true, replaces: ['**/StartupSplash.java', '**/mixin/ButtonSkinMixin.java', '**/mixin/ScreenBackgroundMixin.java', '**/mixin/ScreenInvoker.java']],
+	'1.21.1': [api: '0.116.19+1.21.1', compat: 'v1_21_1', mod: '~1.21.1', java: 21, obf: true, oldGui: true, rl: true, legacy: true, pre212: true, replaces: ['**/StartupSplash.java', '**/mixin/ButtonSkinMixin.java', '**/mixin/ScreenBackgroundMixin.java', '**/mixin/ScreenInvoker.java', '**/CosmeticLayer.java', '**/mixin/AvatarRenderStateMixin.java', '**/mixin/AvatarRendererMixin.java', '**/mixin/OwnNameMixin.java']],
+	'1.21.11': [api: '0.141.7+1.21.11', compat: 'v1_21_11', mod: '~1.21.11', java: 21, obf: true, oldGui: true, replaces: ['**/StartupSplash.java']],
+	'1.21.10': [api: '0.138.4+1.21.10', compat: 'v1_21_10', mod: '>=1.21.9 <=1.21.10', java: 21, obf: true, oldGui: true, rl: true, mid: true, replaces: ['**/StartupSplash.java', '**/mixin/ButtonSkinMixin.java']],
 	'26.4': [api: '0.169.3+26.4', compat: 'v26_4', mod: '~26.4', java: 25, newGui: true],
 	'26.3': [api: '0.165.0+26.3', compat: 'v26_3', mod: '~26.3', java: 25],
 	'26.2': [api: '0.161.0+26.2', compat: 'v26_2', mod: '~26.2', java: 25],

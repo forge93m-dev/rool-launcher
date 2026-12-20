@@ -130,4 +130,9 @@ public final class Compat {
 	public static net.minecraft.client.resources.sounds.SoundInstance click() {
 		return net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.0F);
 	}
+
+	/** Minecraft 26.x only delivers typed letters while a text box asks for text input; a custom search bar asks the same way. */
+	public static void textInput(Object owner, boolean on) {
+		// this Minecraft version delivers typed letters to every screen without asking
+	}
 }

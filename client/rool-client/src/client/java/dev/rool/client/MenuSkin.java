@@ -131,6 +131,60 @@ public final class MenuSkin {
 		return w.getMessage().getString();
 	}
 
+	/** Mod Menu normally writes "N mods loaded" on the title screen; this client does not want it there. */
+	private static boolean modCountHidden;
+
+	private static void hideModCount() {
+		if (modCountHidden) {
+			return;
+		}
+		modCountHidden = true;
+		try {
+			Class<?> cfg = Class.forName("com.terraformersmc.modmenu.config.ModMenuConfig");
+			Object option = cfg.getField("MOD_COUNT_LOCATION").get(null);
+			Class<?> where = Class.forName("com.terraformersmc.modmenu.config.ModMenuConfig$ModCountLocation");
+			Object none = Enum.valueOf(where.asSubclass(Enum.class), "NONE");
+			for (java.lang.reflect.Method m : option.getClass().getMethods()) {
+				if (m.getName().equals("setValue") && m.getParameterCount() == 1) {
+					m.invoke(option, none);
+					break;
+				}
+			}
+		} catch (Throwable ignored) {
+			// Mod Menu is not installed, or it is a version we do not know: nothing to hide
+		}
+	}
+
+	/** The Mods button that Mod Menu puts on the title screen, whichever style it is set to. */
+	private static boolean isModMenuButton(AbstractWidget w) {
+		return key(w).startsWith("modmenu.") || w.getClass().getName().contains("modmenu");
+	}
+
+	private static String pauseIcon(String key) {
+		return switch (key) {
+			case "menu.returnToGame" -> "play";
+			case "gui.advancements" -> "sparkles";
+			case "gui.stats" -> "fps";
+			case "menu.options" -> "gear";
+			case "options.worldOptions.button" -> "globe";
+			case "menu.shareToLan" -> "ping";
+			case "menu.returnToMenu" -> "logout";
+			default -> null;
+		};
+	}
+
+	private static String titleIcon(String key) {
+		return switch (key) {
+			case "menu.singleplayer" -> "play";
+			case "menu.multiplayer" -> "people";
+			case "menu.online" -> "cloud";
+			case "menu.options" -> "gear";
+			case "options.language" -> "globe";
+			case "options.accessibility" -> "eye";
+			default -> null;
+		};
+	}
+
 	private static String key(AbstractWidget w) {
 		return w.getMessage().getContents() instanceof TranslatableContents tc ? tc.getKey() : "";
 	}
@@ -140,6 +194,9 @@ public final class MenuSkin {
 	private static final float TITLE_TURN = Float.parseFloat(System.getProperty("roolclient.turn", "-15"));
 
 	private static void attach(Minecraft mc, Screen screen, boolean title) {
+		if (title) {
+			hideModCount();
+		}
 		List<AbstractWidget> widgets = new ArrayList<>(Screens.getWidgets(screen));
 		if (DEBUG) {
 			for (AbstractWidget w : widgets) {
@@ -148,10 +205,10 @@ public final class MenuSkin {
 		}
 		// Which of the game's buttons go where. Rows are laid out top to bottom.
 		String[][] rows = title
-			? new String[][] {{"menu.singleplayer"}, {"menu.multiplayer"}, {"menu.online"}, {"menu.options"}, {"rool"}}
+			? new String[][] {{"menu.singleplayer"}, {"menu.multiplayer"}, {"menu.online"}, {"modmenu", "rool"}, {"menu.options", "menu.quit"}}
 			: new String[][] {{"menu.returnToGame"}, {"gui.advancements", "gui.stats"}, {"rool"}, {"menu.options", "options.worldOptions.button", "menu.shareToLan"}, {"menu.returnToMenu"}};
-		String[] dockKeys = title ? new String[] {"options.language", "options.accessibility", "gui.friends.open"} : new String[] {"gui.friends.open"};
-		String[] dropKeys = title ? new String[0] : new String[] {"menu.sendFeedback", "menu.reportBugs", "menu.playerReporting", "menu.game"};
+		String[] dockKeys = title ? new String[] {"options.language", "options.accessibility"} : new String[] {"gui.friends.open"};
+		String[] dropKeys = title ? new String[] {"gui.friends.open"} : new String[] {"menu.sendFeedback", "menu.reportBugs", "menu.playerReporting", "menu.game"};
 
 		List<List<Btn>> layout = new ArrayList<>();
 		List<Btn> dock = new ArrayList<>();
@@ -159,16 +216,31 @@ public final class MenuSkin {
 			List<Btn> line = new ArrayList<>();
 			for (String k : row) {
 				if (k.equals("rool")) {
-					Btn rb = new Btn(null, e -> mc.setScreenAndShow(new RoolMenuScreen(screen)), title ? "Mods" : "Rool Menu", false);
-					rb.icon = null;
+					Btn rb = new Btn(null, e -> mc.setScreenAndShow(new RoolMenuScreen(screen)), title ? "Rool mods" : "Rool Menu", false);
+					rb.icon = "mods";
 					line.add(rb);
 					continue;
+				}
+				if (k.equals("modmenu")) {
+					for (AbstractWidget w : widgets) {
+						if (isModMenuButton(w) && w instanceof AbstractButton b) {
+							Compat.hide(w);
+							Btn nb = new Btn(w, e -> b.onPress(e), "Mods", false);
+							nb.icon = "puzzle";
+							line.add(nb);
+							break;
+						}
+					}
+					continue;
+				}
+				if (title && k.equals("menu.quit")) {
+					continue; // the quit button is drawn as a small square next to Options
 				}
 				for (AbstractWidget w : widgets) {
 					if (key(w).equals(k) && w instanceof AbstractButton b) {
 						Compat.hide(w);
 						Btn nb = new Btn(w, e -> b.onPress(e), label(w), false);
-						nb.icon = null;
+						nb.icon = title ? titleIcon(k) : pauseIcon(k);
 						line.add(nb);
 						break;
 					}
@@ -182,7 +254,9 @@ public final class MenuSkin {
 			for (AbstractWidget w : widgets) {
 				if (key(w).equals(k) && w instanceof AbstractButton b && Compat.visible(w)) {
 					Compat.hide(w);
-					dock.add(new Btn(w, e -> b.onPress(e), label(w), false));
+					Btn db = new Btn(w, e -> b.onPress(e), label(w), false);
+					db.icon = titleIcon(k);
+					dock.add(db);
 				}
 			}
 		}
@@ -201,14 +275,31 @@ public final class MenuSkin {
 				widgets.add(fake);
 			}
 		}
-		moveStrangers(widgets, screen.width, screen.height);
 		List<Btn> extras = new ArrayList<>();
+		if (!title) {
+			moveStrangers(widgets, screen.width, screen.height);
+		}
 		if (title) {
+			// Buttons that other mods add: gathered in one tray in a corner, in our style, instead of wherever they were put.
+			for (AbstractWidget w : widgets) {
+				String k = key(w);
+				boolean ours = k.startsWith("menu.") || k.startsWith("options.") || k.startsWith("gui.") || k.startsWith("narrator.") || k.startsWith("title.") || k.startsWith("selectWorld.");
+				if (Compat.visible(w) && !ours && !isModMenuButton(w) && w instanceof AbstractButton b && w.getWidth() <= 120) {
+					Compat.hide(w);
+					Btn tb = new Btn(w, e -> b.onPress(e), label(w), false);
+					tb.icon = "puzzle";
+					tb.role = "mod";
+					extras.add(tb);
+				}
+			}
+			Btn who = new Btn(null, e -> mc.setScreenAndShow(new WardrobeScreen(screen)), mc.getUser().getName(), false);
+			who.role = "profile";
+			extras.add(who);
 			for (AbstractWidget w : widgets) {
 				if (key(w).equals("menu.quit") && w instanceof AbstractButton b) {
 					Compat.hide(w);
 					Btn q = new Btn(w, e -> b.onPress(e), "Quit", false);
-					q.icon = "close";
+					q.icon = "logout";
 					q.role = "quit";
 					extras.add(q);
 				}
@@ -232,10 +323,14 @@ public final class MenuSkin {
 				if (recent != null) {
 					mc.createWorldOpenFlows().openWorld(recent[0], () -> mc.setScreenAndShow(screen));
 				}
-			}, recent == null ? "Nothing played yet" : recent[0], false);
-			card.sub = recent == null ? "Recents show up here" : recent[1];
+			}, recent == null ? "" : recent[0], false);
+			card.sub = recent == null ? "" : recent[1];
 			card.role = "recent";
-			extras.add(card);
+			if (recent != null) {
+				extras.add(card);
+			} else {
+				extras.remove(quick);
+			}
 			String[][] right = {{"Wardrobe", "-1", "shirt"}, {"Cosmetics", "1", "crown"}, {"Themes", "5", "palette"}, {"Keybinds", "4", "keyboard"}};
 			for (String[] r : right) {
 				int tab = Integer.parseInt(r[1]);
@@ -248,7 +343,7 @@ public final class MenuSkin {
 					menu.showTab(tab);
 					mc.setScreenAndShow(menu);
 				}, r[0], false);
-				rbtn.icon = null;
+				rbtn.icon = r[2];
 				rbtn.role = "right";
 				extras.add(rbtn);
 			}
@@ -400,138 +495,206 @@ public final class MenuSkin {
 		}
 	}
 
-	/** The title screen: a dark side panel on the left with the logo and a list of menu rows, the player on the right. */
+	/** The title screen: logo on top, the main buttons in the middle, shortcuts at the sides, small buttons in the corners. */
 	private static void drawTitle(Minecraft mc, Screen s, GuiGraphicsExtractor g, int mx, int my, float dt, float age, List<List<Btn>> layout, List<Btn> dock, List<Btn> extras) {
 		var font = mc.font;
 		int w = s.width;
 		int h = s.height;
 		float he = ease(age / 0.5f);
-		int order = 0;
 		int accent = Theme.accent();
+		int order = 0;
 
-		int panelW = Math.max(170, Math.min(230, (int) (w * 0.30)));
-		int pad = 16;
-		int inner = panelW - pad * 2;
-		float pe = ease(age / 0.35f);
-		int slide = Math.round((1 - pe) * -panelW);
-		g.fill(slide, 0, slide + panelW, h, fade(0xC00A0D12, pe));
-		g.fill(slide + panelW - 1, 0, slide + panelW, h, fade(accent, pe * 0.5f));
+		// Logo and name, centred at the top
+		int logoSize = 26;
+		int nameW = Math.max(Ui.widthBold(font, "ROOL"), Ui.widthBold(font, "CLIENT"));
+		int groupW = logoSize + 8 + nameW;
+		int bh = Math.max(18, Math.min(24, (h - 90) / 7));
+		int gap = 5;
+		int logoGap = Math.max(12, h / 16);
+		int blockH = logoSize + logoGap + layout.size() * (bh + gap) - gap;
+		// the whole block (logo and buttons) sits in the middle of the screen, clear of the small buttons at the bottom
+		int logoY = Math.max(8, Math.min((h - blockH) / 2, h - 44 - blockH));
+		int lx = (w - groupW) / 2;
+		Ui.logo(g, lx, Math.round(logoY + (1 - he) * -6), logoSize, fade(0xFFFFFFFF, he));
+		Ui.text(g, font, "ROOL", lx + logoSize + 8, Math.round(logoY + 3 + (1 - he) * -6), fade(0xFFFFFFFF, he), true, false);
+		Ui.text(g, font, "CLIENT", lx + logoSize + 8, Math.round(logoY + 15 + (1 - he) * -6), fade(accent, he), true, false);
 
-		// Logo and name
-		int logoY = Math.max(10, Math.min(22, h / 14));
-		Ui.logo(g, pad, logoY, 26, fade(0xFFFFFFFF, he));
-		Ui.text(g, font, "ROOL", pad + 34, logoY + 3, fade(0xFFFFFFFF, he), true, false);
-		Ui.text(g, font, "CLIENT", pad + 34, logoY + 15, fade(accent, he), true, false);
-
-		// Space from the bottom: small buttons, then the Rool shortcuts
-		List<Btn> chips = new ArrayList<>();
+		// Main column
+		int colW = Math.max(150, Math.min(210, (int) (w * 0.30)));
+		int colX = (w - colW) / 2;
+		int top = logoY + logoSize + logoGap;
+		int y = top;
+		boolean first = true;
+		Btn quit = null;
 		for (Btn b : extras) {
-			if (b.role.equals("right")) {
-				chips.add(b);
+			if (b.role.equals("quit")) {
+				quit = b;
 			}
 		}
-		int chipH = 18;
-		int chipGap = 4;
-		int chipRows = (chips.size() + 1) / 2;
-		int dockTop = h - 12;
-		int chipsTop = dockTop - 6 - chipRows * (chipH + chipGap);
-		List<Btn> rowsList = new ArrayList<>();
 		for (List<Btn> row : layout) {
-			rowsList.addAll(row);
-		}
-		int rowH = Math.max(18, Math.min(26, (chipsTop - (logoY + 60)) / Math.max(1, rowsList.size())));
-		int menuTop = Math.max(logoY + 44, Math.min(logoY + 58, chipsTop - 8 - rowsList.size() * rowH));
-
-		// Menu rows
-		int y = menuTop;
-		for (Btn b : rowsList) {
-			b.x = pad - 6;
-			b.y = y;
-			b.w = inner + 12;
-			b.h = rowH - 2;
-			float e = ease((age - 0.1f - 0.07f * order++) / 0.4f);
-			drawRow(g, font, b, mx, my, dt, e, b == rowsList.get(0), accent);
-			y += rowH;
-		}
-
-		// Rool shortcuts in two columns
-		int chipW = (inner - chipGap) / 2;
-		int ci = 0;
-		for (Btn b : chips) {
-			setBounds(b, pad + (ci % 2) * (chipW + chipGap), chipsTop + (ci / 2) * (chipH + chipGap), chipW, chipH);
-			float e = ease((age - 0.25f - 0.05f * ci) / 0.4f);
-			drawOutlined(g, font, b, mx, my, dt, e, Math.round((1 - e) * 8));
-			ci++;
-		}
-
-		// Small buttons along the top of the free area
-		{
-			int x = panelW + 14;
-			int limit = w - 50;
-			int dy = 10;
-			float de = ease((age - 0.4f) / 0.4f);
-			for (Btn b : dock) {
-				int bw = Ui.width(font, b.label) + 8;
-				if (x > panelW + 14 && x + bw > limit) {
-					x = panelW + 14;
-					dy += chipH + chipGap;
-				}
-				b.x = x;
-				b.y = dy;
-				b.w = bw;
-				b.h = chipH;
-				x += bw + chipGap;
-				drawButton(g, font, b, mx, my, dt, false, de, Math.round((1 - de) * 8));
+			boolean last = row == layout.get(layout.size() - 1);
+			int cells = row.size() + (last && quit != null ? 1 : 0);
+			int avail = colW - (cells - 1) * gap;
+			int quitW = last && quit != null ? bh : 0;
+			int each = (avail - quitW) / row.size();
+			int x = colX;
+			for (Btn b : row) {
+				setBounds(b, x, y, each, bh);
+				float e = ease((age - 0.08f - 0.06f * order++) / 0.4f);
+				drawGlass(g, font, b, mx, my, dt, e, first, false);
+				first = false;
+				x += each + gap;
 			}
+			if (last && quit != null) {
+				setBounds(quit, x, y, quitW, bh);
+				float e = ease((age - 0.08f - 0.06f * order++) / 0.4f);
+				drawGlass(g, font, quit, mx, my, dt, e, false, true);
+			}
+			y += bh + gap;
 		}
 
-		// Corner buttons, top right
+		// Sides: the last world on the left, the Rool shortcuts on the right
+		int sideW = Math.max(104, Math.min(150, (colX - 28)));
+		int sideH = 20;
+		float se = ease((age - 0.3f) / 0.4f);
+		int ry = top;
 		for (Btn b : extras) {
-			switch (b.role) {
-				case "quit" -> setBounds(b, w - 26, 10, 16, 16);
-				case "full" -> setBounds(b, w - 46, 10, 16, 16);
-				default -> {
-				}
-			}
-			if (b.role.equals("quit") || b.role.equals("full")) {
-				drawIconButton(g, b, mx, my, dt, he, b.role.equals("quit"));
-			}
-		}
-
-		// The player stands in the free area on the right, with the account chip under the feet
-		int areaX = panelW;
-		int areaW = w - panelW;
-		int sideW = Math.max(100, Math.min(150, areaW / 3));
-		int modelH = Math.max(80, Math.min(220, h - 170));
-		int modelW = Math.max(60, modelH * 6 / 10);
-		int cx = areaX + areaW / 2;
-		int modelY = Math.max(36, (h - modelH) / 2 - 24);
-		if (skinWidget == null || skinWidget.getHeight() != modelH) {
-			skinWidget = new net.minecraft.client.gui.components.PlayerSkinWidget(modelW, modelH, mc.getEntityModels(), LocalSkin::current);
-		}
-		var access = (dev.rool.client.mixin.SkinWidgetAccessor) skinWidget;
-		access.roolclient$setRotationX(0f);
-		access.roolclient$setRotationY(TITLE_TURN);
-		skinWidget.setPosition(cx - modelW / 2, modelY);
-		skinWidget.extractRenderState(g, mx, my, dt);
-		String user = mc.getUser().getName();
-		int uw = Ui.width(font, user) + 34;
-		int uy = modelY + modelH + 8;
-		Ui.roundRect(g, cx - uw / 2f, uy, uw, 18, 9, fade(0xB00D1016, he));
-		Ui.circle(g, cx - uw / 2f + 11, uy + 9, 4.5f, fade(accent, he));
-		Ui.text(g, font, user, cx - uw / 2 + 22, uy + 5, fade(TEXT, he), false, false);
-
-		// Quickplay and the last world, bottom right
-		for (Btn b : extras) {
-			float e = ease((age - 0.3f) / 0.4f);
 			if (b.role.equals("recent")) {
-				setBounds(b, w - 14 - sideW - 40, h - 14 - 30, sideW + 40, 30);
-				drawCard(g, font, b, mx, my, dt, e);
+				setBounds(b, 14, top, sideW, 34);
+				drawCard(g, font, b, mx, my, dt, se);
 			} else if (b.role.equals("quick")) {
-				setBounds(b, w - 14 - sideW - 40, h - 14 - 30 - 22, sideW + 40, 18);
-				drawOutlined(g, font, b, mx, my, dt, e, Math.round((1 - e) * 8));
+				setBounds(b, 14, top + 34 + gap, sideW, sideH);
+				drawGlass(g, font, b, mx, my, dt, se, true, false);
+			} else if (b.role.equals("right")) {
+				setBounds(b, w - 14 - sideW, ry, sideW, sideH);
+				drawGlass(g, font, b, mx, my, dt, ease((age - 0.3f - 0.05f * (ry - top) / (sideH + gap)) / 0.4f), false, false);
+				ry += sideH + gap;
 			}
 		}
+
+		// Bottom left: language, accessibility, fullscreen
+		int sq = 22;
+		int bottom = h - 14 - sq;
+		float de = ease((age - 0.45f) / 0.4f);
+		List<Btn> small = new ArrayList<>(dock);
+		for (Btn b : extras) {
+			if (b.role.equals("full")) {
+				small.add(b);
+			}
+		}
+		if (!small.isEmpty()) {
+			int total = small.size() * sq + (small.size() - 1) * 4;
+			Ui.fixedRect(g, 10, bottom - 4, total + 8, sq + 8, 9, fade(0x58080B12, de));
+			Ui.fixedRing(g, 10, bottom - 4, total + 8, sq + 8, 9, 1f, fade(0x26FFFFFF, de));
+			int x = 14;
+			for (Btn b : small) {
+				setBounds(b, x, bottom, sq, sq);
+				drawGlass(g, font, b, mx, my, dt, de, false, true);
+				x += sq + 4;
+			}
+		}
+
+		// Bottom right: buttons of other mods, in one tray
+		List<Btn> mods = new ArrayList<>();
+		for (Btn b : extras) {
+			if (b.role.equals("mod")) {
+				mods.add(b);
+			}
+		}
+		if (!mods.isEmpty()) {
+			int total = 0;
+			int[] ws = new int[mods.size()];
+			for (int i = 0; i < mods.size(); i++) {
+				String label = mods.get(i).label;
+				ws[i] = label.isEmpty() ? sq : Math.min(90, Ui.width(font, label) + 16);
+				total += ws[i] + (i > 0 ? 4 : 0);
+			}
+			int px = w - 14 - total - 8;
+			Ui.fixedRect(g, px, bottom - 4, total + 8, sq + 8, 9, fade(0x58080B12, de));
+			Ui.fixedRing(g, px, bottom - 4, total + 8, sq + 8, 9, 1f, fade(0x26FFFFFF, de));
+			int x = px + 4;
+			for (int i = 0; i < mods.size(); i++) {
+				Btn b = mods.get(i);
+				setBounds(b, x, bottom, ws[i], sq);
+				drawGlass(g, font, b, mx, my, dt, de, false, b.label.isEmpty());
+				x += ws[i] + 4;
+			}
+		}
+
+		// The player, bottom centre; opens the wardrobe
+		for (Btn b : extras) {
+			if (b.role.equals("profile")) {
+				int pw = Ui.width(font, b.label) + 40;
+				setBounds(b, (w - pw) / 2, bottom, pw, sq);
+				drawProfile(g, font, b, mx, my, dt, de, accent);
+			}
+		}
+	}
+
+	/** A button in the glass style of the Rool menu: a soft light gradient, a thin ring and an icon with the label. */
+	private static void drawGlass(GuiGraphicsExtractor g, net.minecraft.client.gui.Font font, Btn b, int mx, int my, float dt, float a, boolean primary, boolean iconOnly) {
+		if (a <= 0.01f) {
+			return;
+		}
+		boolean on = b.enabled();
+		boolean over = on && (b.contains(mx, my) || b.focused);
+		b.hover += ((over ? 1f : 0f) - b.hover) * Math.min(1f, dt * 14f);
+		float t = b.hover;
+		int accent = Theme.accent() & 0xFFFFFF;
+		int x = b.x;
+		int y = b.y + Math.round((1 - a) * 8);
+		int bw = b.w;
+		int bh = b.h;
+		float r = Math.min(7f, bh / 2f);
+		Ui.fixedRect(g, x, y, bw, bh, r, fade(0x70080B12, a));
+		if (primary) {
+			Ui.fixedGradient(g, x, y, bw, bh, r, 0.4f, fade(mix(0xA8000000 | accent, 0xD0000000 | accent, t), a));
+			Ui.fixedRing(g, x, y, bw, bh, r, 1f, fade(mix(0x80000000 | accent, 0xFFFFFFFF, t * 0.5f), a));
+		} else {
+			Ui.fixedGradient(g, x, y, bw, bh, r, 0.35f, fade(on ? mix(0x30FFFFFF, 0x50FFFFFF, t) : 0x18FFFFFF, a));
+			Ui.fixedRing(g, x, y, bw, bh, r, 1f, fade(mix(on ? 0x2CFFFFFF : 0x16FFFFFF, 0x80000000 | accent, t), a));
+		}
+		int color = fade(on ? mix(0xFFE4E8F0, 0xFFFFFFFF, t) : 0xFF5C6370, a);
+		int isz = Math.min(12, bh - 8);
+		if (iconOnly || b.role.equals("mod")) {
+			if (!iconOnly) {
+				String name = b.label;
+				while (name.length() > 2 && Ui.width(font, name) > bw - 8) {
+					name = name.substring(0, name.length() - 1);
+				}
+				Ui.text(g, font, name, x + (bw - Ui.width(font, name)) / 2, y + (bh - 9) / 2 + 1, color, false, false);
+				return;
+			}
+			String icon = b.icon == null ? "puzzle" : b.icon;
+			Icons.draw(g, icon, x + (bw - isz) / 2, y + (bh - isz) / 2, isz, color);
+			return;
+		}
+		int tx = x + 9;
+		if (b.icon != null) {
+			Icons.draw(g, b.icon, x + 8, y + (bh - isz) / 2, isz, color);
+			tx = x + 8 + isz + 5;
+		}
+		String label = b.label.replaceAll("[.\\u2026\\s]+$", "");
+		while (label.length() > 2 && Ui.width(font, label) > x + bw - tx - 3) {
+			label = label.substring(0, label.length() - 1);
+		}
+		Ui.text(g, font, label, tx, y + (bh - 9) / 2 + 1, color, primary, false);
+	}
+
+	/** The player's name in a pill with a coloured dot. */
+	private static void drawProfile(GuiGraphicsExtractor g, net.minecraft.client.gui.Font font, Btn b, int mx, int my, float dt, float a, int accent) {
+		if (a <= 0.01f) {
+			return;
+		}
+		boolean over = b.contains(mx, my) || b.focused;
+		b.hover += ((over ? 1f : 0f) - b.hover) * Math.min(1f, dt * 14f);
+		float t = b.hover;
+		int y = b.y + Math.round((1 - a) * 8);
+		Ui.fixedRect(g, b.x, y, b.w, b.h, b.h / 2f, fade(0x70080B12, a));
+		Ui.fixedGradient(g, b.x, y, b.w, b.h, b.h / 2f, 0.35f, fade(mix(0x30FFFFFF, 0x50FFFFFF, t), a));
+		Ui.fixedRing(g, b.x, y, b.w, b.h, b.h / 2f, 1f, fade(mix(0x2CFFFFFF, 0x80000000 | (accent & 0xFFFFFF), t), a));
+		Ui.circle(g, b.x + 12, y + b.h / 2f, 5, fade(accent, a));
+		Ui.text(g, font, b.label, b.x + 24, y + (b.h - 9) / 2 + 1, fade(0xFFE4E8F0, a), false, false);
 	}
 
 	/** One entry of the menu list: flat, with an accent bar and a soft fill on hover. */
@@ -627,77 +790,39 @@ public final class MenuSkin {
 			drawTitle(mc, s, g, mx, my, dt, age, layout, dock, extras);
 			return;
 		}
+		// The pause menu: the logo and a heading, then the buttons in the glass style of the title screen.
 		var font = mc.font;
 		int w = s.width;
 		int h = s.height;
 		float he = ease(age / 0.5f);
 		int order = 0;
-		// Hand-drawn heading in place of the game's logo or "Game menu" text.
-		String head = title ? "Rool Client" : "Game menu";
-		int hw = Ui.widthBold(font, head);
-		int hy = title ? Math.max(14, (int) (h * 0.14)) : Math.max(12, (int) (h * 0.12));
-		if (title) {
-			float sc = 2.6f;
-			int a = Ui.widthBold(font, "Rool ");
-			int full = a + Ui.widthBold(font, "Client");
-			g.pose().pushMatrix();
-			g.pose().translate(w / 2f - full * sc / 2f, hy + (1 - he) * -8);
-			g.pose().scale(sc, sc);
-			Ui.text(g, font, "Rool ", 0, 0, fade(0xFFFFFFFF, he), true, true);
-			Ui.text(g, font, "Client", a, 0, fade(Theme.accent(), he), true, true);
-			g.pose().popMatrix();
-		} else {
-			Ui.text(g, font, head, w / 2 - hw / 2, hy + Math.round((1 - he) * -6), fade(TEXT, he), true, true);
-		}
-
-		int colW = Math.max(140, Math.min(200, (int) (w * 0.36)));
-		int bh = 20;
+		int accent = Theme.accent();
+		int rows = layout.size();
+		int bh = Math.max(18, Math.min(24, (h - 110) / Math.max(1, rows) - 5));
 		int gap = 5;
-		int top = title ? (int) (h * 0.36) : (int) (h * 0.28);
-		int y = top;
+		int logoSize = 22;
+		int headH = logoSize + 8 + 10;
+		int blockH = headH + 14 + rows * (bh + gap) - gap;
+		int top = Math.max(8, (h - blockH) / 2 - Math.round(h * 0.07f));
+		int slide = Math.round((1 - he) * -6);
+		Ui.logo(g, w / 2 - logoSize / 2, top + slide, logoSize, fade(0xFFFFFFFF, he));
+		String head = "Game menu";
+		Ui.text(g, font, head, w / 2 - Ui.widthBold(font, head) / 2, top + logoSize + 8 + slide, fade(0xFFFFFFFF, he), true, false);
+		int colW = Math.max(150, Math.min(210, (int) (w * 0.30)));
+		int y = top + headH + 14;
+		boolean first = true;
 		for (List<Btn> row : layout) {
 			int n = row.size();
 			int each = (colW - (n - 1) * gap) / n;
 			int x = w / 2 - colW / 2;
 			for (Btn b : row) {
-				b.x = x;
-				b.y = y;
-				b.w = each;
-				b.h = bh;
+				setBounds(b, x, y, each, bh);
 				x += each + gap;
-				float e = ease((age - 0.08f - 0.07f * order++) / 0.4f);
-				drawButton(g, font, b, mx, my, dt, b == layout.get(0).get(0), e, Math.round((1 - e) * 10));
+				float e = ease((age - 0.08f - 0.06f * order++) / 0.4f);
+				drawGlass(g, font, b, mx, my, dt, e, first, false);
+				first = false;
 			}
 			y += bh + gap;
-		}
-		if (title) {
-			if (!dock.isEmpty()) {
-				int total = -4;
-				for (Btn b : dock) {
-					total += Ui.width(font, b.label) + 20 + 4;
-				}
-				int dh = 20;
-				int dy = h - dh - 12;
-				float de = ease((age - 0.08f - 0.07f * order) / 0.4f);
-					Ui.roundRect(g, w / 2 - total / 2 - 6, dy - 3 + Math.round((1 - de) * 10), total + 12, dh + 6, 6, fade(0xA00D1016, de));
-				int x = w / 2 - total / 2;
-				for (Btn b : dock) {
-					b.x = x;
-					b.y = dy;
-					b.w = Ui.width(font, b.label) + 20;
-					b.h = dh;
-					x += b.w + 4;
-					float e = ease((age - 0.08f - 0.07f * order) / 0.4f);
-					drawButton(g, font, b, mx, my, dt, false, e, Math.round((1 - e) * 10));
-				}
-			}
-		}
-		if (title) {
-			String user = mc.getUser().getName();
-			int uw = Ui.width(font, user);
-			Ui.roundRect(g, w - uw - 36, 8, uw + 28, 18, 5, fade(0xA00D1016, he));
-			Ui.circle(g, w - uw - 27, 17, 6, fade(Theme.accent(), he));
-			Ui.text(g, font, user, w - uw - 17, 13, fade(TEXT, he), false, true);
 		}
 	}
 

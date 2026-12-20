@@ -65,6 +65,7 @@ public class RoolClient implements ClientModInitializer {
 		if (SELF_TEST) {
 			selfTest(mc);
 		}
+		openWorldTick(mc);
 		if (Boolean.getBoolean("roolclient.searchtest")) {
 			// Developer check: type into the search box of the Rool menu and look at the list.
 			wardrobeTicks++;
@@ -173,7 +174,78 @@ public class RoolClient implements ClientModInitializer {
 	private static boolean capeOpened;
 	private static int titleTicks;
 
+	/** Developer check: the test world is missing or broken, so a new one is made through the normal create screen. */
+	private static void freshTestWorld(Minecraft mc) {
+		try {
+			java.nio.file.Path save = mc.gameDirectory.toPath().resolve("saves").resolve(CAPE_TEST);
+			if (java.nio.file.Files.exists(save)) {
+				try (var walk = java.nio.file.Files.walk(save)) {
+					walk.sorted(java.util.Comparator.reverseOrder()).forEach(f -> f.toFile().delete());
+				}
+			}
+			Class<?> c = Class.forName("net.minecraft.client.gui.screens.worldselection.CreateWorldScreen");
+			for (var m : c.getMethods()) {
+				if (m.getName().equals("openFresh") && java.lang.reflect.Modifier.isStatic(m.getModifiers()) && m.getParameterCount() == 2) {
+					m.invoke(null, mc, null);
+					break;
+				}
+			}
+			freshPending = 40;
+		} catch (Throwable e) {
+			LOGGER.warn("Cape test: could not make a new world", e);
+		}
+	}
+
+	private static int freshPending;
+
+	private static void freshTick(Minecraft mc) {
+		if (freshPending <= 0 || --freshPending > 0) {
+			return;
+		}
+		try {
+			var screen = Compat.screen(mc);
+			Class<?> c = Class.forName("net.minecraft.client.gui.screens.worldselection.CreateWorldScreen");
+			if (!c.isInstance(screen)) {
+				return;
+			}
+			Object ui = c.getMethod("getUiState").invoke(screen);
+			ui.getClass().getMethod("setName", String.class).invoke(ui, CAPE_TEST);
+			var create = c.getDeclaredMethod("onCreate");
+			create.setAccessible(true);
+			create.invoke(screen);
+		} catch (Throwable e) {
+			LOGGER.warn("Cape test: could not press Create", e);
+		}
+	}
+
+	// Developer help: -Droolclient.openworld=<folder> opens that world as soon as the title screen is up.
+	private static final String OPEN_WORLD = System.getProperty("roolclient.openworld");
+	private static boolean openedWorld;
+	private static int openWait;
+
+	private static int probeTicks;
+
+	private static void openWorldTick(Minecraft mc) {
+		if (OPEN_WORLD != null && Boolean.getBoolean("roolclient.fpsprobe") && mc.player != null && mc.level != null && Compat.screen(mc) == null) {
+			probeTicks++;
+			if (probeTicks >= 200 && probeTicks % 100 == 0) {
+				LOGGER.info("FPS probe: {} fps", mc.getFps());
+			}
+			if (probeTicks == 1200) {
+				mc.stop();
+			}
+		}
+		if (OPEN_WORLD == null || openedWorld || Compat.overlay(mc) != null || Compat.screen(mc) == null) {
+			return;
+		}
+		if (++openWait == 60) {
+			openedWorld = true;
+			mc.createWorldOpenFlows().openWorld(OPEN_WORLD, () -> LOGGER.info("World open cancelled"));
+		}
+	}
+
 	private static void capeTest(Minecraft mc) {
+		freshTick(mc);
 		if (!capeOpened) {
 			if (Compat.overlay(mc) == null && Compat.screen(mc) != null) {
 				titleTicks++;
@@ -194,7 +266,12 @@ public class RoolClient implements ClientModInitializer {
 					return;
 				}
 				capeOpened = true;
-				mc.createWorldOpenFlows().openWorld(CAPE_TEST, () -> LOGGER.info("Cape test: world open cancelled"));
+				java.nio.file.Path save = mc.gameDirectory.toPath().resolve("saves").resolve(CAPE_TEST);
+				if (java.nio.file.Files.exists(save.resolve("level.dat"))) {
+					mc.createWorldOpenFlows().openWorld(CAPE_TEST, () -> LOGGER.info("Cape test: world open cancelled"));
+				} else {
+					freshTestWorld(mc);
+				}
 			}
 			return;
 		}

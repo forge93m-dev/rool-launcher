@@ -27,13 +27,13 @@ import java.util.function.DoubleConsumer;
  */
 public class RoolMenuScreen extends Screen {
 	private static final int ACCENT_2 = 0xFF35D3E0;
-	private static final int PANEL = 0xE60B0D12;
-	private static final int BORDER = 0x40FFFFFF;
-	private static final int CARD = 0xB0141720;
-	private static final int CARD_HOVER = 0xC01B2029;
-	private static final int CARD_BORDER = 0x33FFFFFF;
-	private static final int TEXT = 0xFFEEF1F6;
-	private static final int MUTED = 0xFF8B93A3;
+	private static final int PANEL = 0xA6060608;
+	private static final int BORDER = 0x26FFFFFF;
+	private static final int CARD = 0x12FFFFFF;
+	private static final int CARD_HOVER = 0x1CFFFFFF;
+	private static final int CARD_BORDER = 0x1EFFFFFF;
+	private static final int TEXT = 0xFFF5F5F7;
+	private static final int MUTED = 0xFF9EA0A8;
 	private static final int OFF = 0xFF3A404C;
 	private static final int HEART = 0xFFFF5D6C;
 
@@ -50,11 +50,19 @@ public class RoolMenuScreen extends Screen {
 	private static int frames;
 
 	private final Screen parent;
-	private int tab;
+	private int tab = 7; // 7 is the Home page
 	private Feature open;
 	private String filter = "All";
+	private int savedBlur = -1;
+	/** The mod whose card is opened out in the grid to show its settings, and how tall those settings were last measured. */
+	private Feature expanded;
+	/** Settings inside an opened card are plain rows on the card, not boxes of their own. */
+	private boolean flatRows;
+	private final Map<String, Float> settingsHeight = new HashMap<>();
+
 	private final StringBuilder search = new StringBuilder();
 	private boolean searchFocus;
+	private boolean textInputOn;
 
 	private float scroll;
 	private float scrollTarget;
@@ -256,15 +264,37 @@ public class RoolMenuScreen extends Screen {
 		text(g, s, cx - tw(s) / 2, y, color);
 	}
 
+	/** Shortened texts are remembered: working out where to cut a line means measuring it many times, too slow to repeat every frame. */
+	private final Map<String, String> fitted = new HashMap<>();
+
 	private String fit(String s, int maxWidth) {
+		String key = maxWidth + ":" + Ui.scale() + ":" + s;
+		String known = fitted.get(key);
+		if (known != null) {
+			return known;
+		}
+		String result;
 		if (tw(s) <= maxWidth) {
-			return s;
+			result = s;
+		} else {
+			// cut by halving the range, not one letter at a time
+			int lo = 1;
+			int hi = s.length() - 1;
+			while (lo < hi) {
+				int mid = (lo + hi + 1) / 2;
+				if (tw(s.substring(0, mid) + "..") <= maxWidth) {
+					lo = mid;
+				} else {
+					hi = mid - 1;
+				}
+			}
+			result = s.substring(0, lo) + "..";
 		}
-		String cut = s;
-		while (cut.length() > 1 && tw(cut + "..") > maxWidth) {
-			cut = cut.substring(0, cut.length() - 1);
+		if (fitted.size() > 4000) {
+			fitted.clear();
 		}
-		return cut + "..";
+		fitted.put(key, result);
+		return result;
 	}
 
 	private List<String> wrap(String s, int maxWidth) {
@@ -384,6 +414,26 @@ public class RoolMenuScreen extends Screen {
 			round(g, px + 10, y, sw - 15, NAV_H, mix(0x000F1217, 0xFF1B2029, Math.min(1f, t * 1.5f)), 4);
 		}
 		int labelColor = mix(MUTED, 0xFFFFFFFF, t);
+		String glyph = switch (label) {
+			case "Home" -> "home";
+			case "All" -> "mods";
+			case "HUD" -> "hud";
+			case "Movement" -> "sprint";
+			case "Camera" -> "camera";
+			case "Performance" -> "fps";
+			case "Quality" -> "cube";
+			case "Visuals" -> "sparkles";
+			case "Utility" -> "gear";
+			case "Favorites" -> "heart";
+			case "Keybinds" -> "keyboard";
+			case "Themes" -> "palette";
+			case "Cosmetics" -> "shirt";
+			case "Settings" -> "gear";
+			default -> null;
+		};
+		if (glyph != null) {
+			Icons.draw(g, glyph, px + 10, y + (NAV_H - 12) / 2, 12, c(glyph.equals("heart") && t < 0.5f ? HEART : mix(0xFF7C8596, 0xFFFFFFFF, t)));
+		}
 		if (t > 0.5f) {
 			bold(g, label, px + 26, y + 4, 0xFFFFFFFF);
 		} else {
@@ -489,8 +539,8 @@ public class RoolMenuScreen extends Screen {
 
 	private void drawSwitch(GuiGraphicsExtractor g, int x, int y, String key, boolean on, float dt) {
 		float t = anim("sw:" + key, on ? 1f : 0f, dt, 14f);
-		round(g, x, y, 22, 11, mix(OFF, Theme.accent(), t), 5.5f);
-		Ui.circle(g, x + 5.5f + t * 11f, y + 5.5f, 3.6f, c(0xFFFFFFFF));
+		Ui.fixedRect(g, x, y, 22, 11, 5.5f, c(mix(OFF, Theme.accent(), t)));
+		Ui.fixedRect(g, x + 1.9f + t * 11f, y + 1.9f, 7.2f, 7.2f, 3.6f, c(0xFFFFFFFF));
 	}
 
 	private void drawButton(GuiGraphicsExtractor g, int x, int y, int w, int h, String label, String key, int mx, int my, float dt, Runnable action) {
@@ -516,11 +566,42 @@ public class RoolMenuScreen extends Screen {
 	@Override
 	public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
 		super.extractBackground(g, mouseX, mouseY, partialTick);
-		g.fill(0, 0, this.width, this.height, (int) (0x70 * openE) << 24);
+		g.fill(0, 0, this.width, this.height, (int) (0x48 * openE) << 24);
+	}
+
+	/** The glass look needs the world behind the menu well blurred, so the blur is raised while the menu is open and put back after. */
+	@Override
+	protected void init() {
+		super.init();
+		if (savedBlur < 0 && this.minecraft != null) {
+			var option = this.minecraft.options.menuBackgroundBlurriness();
+			savedBlur = option.get();
+			if (savedBlur < 7) {
+				option.set(7);
+			}
+		}
+	}
+
+	@Override
+	public void removed() {
+		super.removed();
+		if (savedBlur >= 0 && this.minecraft != null) {
+			this.minecraft.options.menuBackgroundBlurriness().set(savedBlur);
+			savedBlur = -1;
+		}
+	}
+
+	/** Minecraft 26.x only delivers typed letters while a text box asks for text input, so the search bar asks for it too. */
+	private void syncTextInput(boolean on) {
+		if (on != textInputOn) {
+			textInputOn = on;
+			Compat.textInput(this, on);
+		}
 	}
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float partialTick) {
+		syncTextInput(searchFocus);
 		long now = System.nanoTime();
 		float dt = Math.min(0.05f, (now - lastFrame) / 1_000_000_000f);
 		lastFrame = now;
@@ -581,16 +662,13 @@ public class RoolMenuScreen extends Screen {
 
 	private void drawPanel(GuiGraphicsExtractor g, int px, int py, int pw, int ph, int mx, int my, float dt) {
 		Ui.shadow(g, px, py, pw, ph, 5, 7, (int) (60 * openE));
-		round(g, px - 1, py - 1, pw + 2, ph + 2, BORDER, 5);
-		round(g, px, py, pw, ph, PANEL, 4);
+		round(g, px - 1, py - 1, pw + 2, ph + 2, BORDER, 12);
+		round(g, px, py, pw, ph, PANEL, 11);
+		// glass: a soft light from the top and a bright hairline edge
 
 		// Left rail: flush with the window edge, darker than the pages, with the brand on top
 		int sw = SIDEBAR;
-		int rail = 0xF0080A0E;
-		g.fill(px + 1, py + 4, px + sw, py + ph - 4, c(rail));
-		g.fill(px + 4, py + 1, px + sw, py + 4, c(rail));
-		g.fill(px + 4, py + ph - 4, px + sw, py + ph - 1, c(rail));
-		g.fill(px + sw - 1, py + 1, px + sw, py + ph - 1, c(MenuSkin.fade(Theme.accent(), 0.4f)));
+		g.fill(px + sw - 1, py + 14, px + sw, py + ph - 14, c(0x18FFFFFF));
 		Ui.logo(g, px + 12, py + 10, 24, c(0xFFFFFFFF));
 		bold(g, "ROOL", px + 42, py + 11, 0xFFFFFFFF);
 		bold(g, "CLIENT", px + 42, py + 22, Theme.accent());
@@ -601,8 +679,9 @@ public class RoolMenuScreen extends Screen {
 		}
 		navTargetY = -1;
 		navIndex = 0;
-		bold(g, "MODS", px + 14, py + 44, 0xFF5F6879);
-		int ny = py + 58;
+		navEntry(g, px, py + 44, "Home", 0, tab == 7, mx, my, dt, () -> tab = 7, null);
+		bold(g, "MODS", px + 14, py + 68, 0xFF5F6879);
+		int ny = py + 82;
 		int[] icons = {0, 1, 2, 3, 100, 103, 103, 103, 4};
 		for (int i = 0; i < FILTERS.length; i++) {
 			final String name = FILTERS[i];
@@ -630,7 +709,7 @@ public class RoolMenuScreen extends Screen {
 		boolean closeHover = inside(mx, my, closeX, py + 8, 22, 22);
 		float closeT = anim("close", closeHover ? 1f : 0f, dt, 12f);
 		Ui.circle(g, closeX + 11, py + 19, 10, c(mix(0x1AFFFFFF, 0xFFB8323F, closeT)));
-		centered(g, "x", closeX + 11, py + 19 - 4, mix(MUTED, TEXT, closeT));
+		Icons.draw(g, "close", closeX + 6, py + 14, 10, c(mix(MUTED, TEXT, closeT)));
 		click(new Hit(closeX, py + 8, 22, 22, false, v -> this.onClose()));
 
 		int cx = px + sw + 12;
@@ -662,6 +741,7 @@ public class RoolMenuScreen extends Screen {
 			case 3 -> drawSettingsPage(g, px, py, pw, ph, mx, my, dt);
 			case 4 -> drawKeybinds(g, px, py, pw, ph, mx, my, dt);
 			case 5 -> drawThemes(g, px, py, pw, ph, mx, my, dt);
+			case 7 -> drawHome(g, px, py, pw, ph, mx, my, dt);
 			default -> drawAbout(g, cx, py + 14, cw);
 		}
 		g.pose().popMatrix();
@@ -708,49 +788,296 @@ public class RoolMenuScreen extends Screen {
 		return out;
 	}
 
+	/* ------------------------------------------------------------------ home */
+
+	private final java.util.ArrayList<Integer> fpsHistory = new java.util.ArrayList<>();
+	private long lastFpsSample;
+
+	private void glassCard(GuiGraphicsExtractor g, float x, float y, float w, float h) {
+		round(g, x, y, w, h, 0x22FFFFFF, 13);
+		round(g, x + 1, y + 1, w - 2, h - 2, 0x40000000, 12);
+	}
+
+	/** Bold numbers for the Home page, in a font made at the bigger size so they stay sharp. */
+	private void big(GuiGraphicsExtractor g, String s, int x, int y, int color) {
+		Ui.textBig(g, this.font, s, x, y, c(color));
+	}
+
+	private void chip(GuiGraphicsExtractor g, int x, int y, String label) {
+		int w = tw(label) + 14;
+		round(g, x, y, w, 15, 0x1CFFFFFF, 7.5f);
+		text(g, label, x + 7, y + 3, MUTED);
+	}
+
+	private int chipWidth(String label) {
+		return tw(label) + 14;
+	}
+
+	private static String iconFor(String category) {
+		return switch (category) {
+			case "HUD" -> "fps";
+			case "Movement" -> "sprint";
+			case "Camera" -> "zoom";
+			case "Visuals" -> "palette";
+			case "Performance" -> "gear";
+			case "Quality" -> "cube";
+			default -> "mods";
+		};
+	}
+
+	private void drawHome(GuiGraphicsExtractor g, int px, int py, int pw, int ph, int mx, int my, float dt) {
+		int cx = px + SIDEBAR + 14;
+		int cw = pw - SIDEBAR - 28;
+		var mc = this.minecraft;
+		int hour = java.time.LocalTime.now().getHour();
+		String name = mc.getUser().getName();
+		String greet = hour < 5 ? "Good night" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+		bold(g, greet + ", " + name, cx + 2, py + 11, TEXT);
+		text(g, "Everything at a glance", cx + 2, py + 23, MUTED);
+
+		long now = System.currentTimeMillis();
+		if (now - lastFpsSample > 100) {
+			lastFpsSample = now;
+			fpsHistory.add(mc.getFps());
+			if (fpsHistory.size() > 50) {
+				fpsHistory.remove(0);
+			}
+		}
+		List<Feature> all = Features.all();
+		int enabled = 0;
+		for (Feature f : all) {
+			if (f.enabled()) {
+				enabled++;
+			}
+		}
+
+		// ---- the player: face, where they are, a few facts, and the frame rate as a live line
+		int top = py + 42;
+		int heroH = 60;
+		glassCard(g, cx, top, cw, heroH);
+		var face = CosmeticPreview.skinTexture();
+		round(g, cx + 8, top + 8, 44, 44, 0x22FFFFFF, 11);
+		Compat.blit(g, face, cx + 13, top + 13, 8f, 8f, 34, 34, 8, 8, 64, 64, c(0xFFFFFFFF));
+		Compat.blit(g, face, cx + 13, top + 13, 40f, 8f, 34, 34, 8, 8, 64, 64, c(0xFFFFFFFF));
+		bold(g, name, cx + 64, top + 11, TEXT);
+		String where = mc.level == null ? "In the menu" : mc.getCurrentServer() != null ? "Playing on " + mc.getCurrentServer().ip : "Playing singleplayer";
+		text(g, where + "  -  " + java.time.LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)), cx + 64, top + 24, MUTED);
+		long minutes = (now - java.lang.management.ManagementFactory.getRuntimeMXBean().getStartTime()) / 60000;
+		String[] chips = {"Session " + (minutes >= 60 ? (minutes / 60) + "h " + (minutes % 60) + "m" : minutes + "m"), enabled + " mods on", Theme.NAMES[Theme.index()] + " accent"};
+		int chipX = cx + 64;
+		for (String chip : chips) {
+			chip(g, chipX, top + 38, chip);
+			chipX += chipWidth(chip) + 5;
+		}
+		String fps = String.valueOf(mc.getFps());
+		big(g, fps, cx + cw - 16 - Ui.widthBig(this.font, fps) - tw(" FPS"), top + 11, TEXT);
+		text(g, " FPS", cx + cw - 14 - tw(" FPS"), top + 22, MUTED);
+		int graphW = 120;
+		int graphX = cx + cw - 16 - graphW - 70;
+		int baseY = top + heroH - 12;
+		int peak = 30;
+		for (int v : fpsHistory) {
+			peak = Math.max(peak, v);
+		}
+		float prevX = 0;
+		float prevY = 0;
+		for (int i = 0; i < fpsHistory.size(); i++) {
+			float x = graphX + i * graphW / 50f;
+			float yy = baseY - fpsHistory.get(i) / (float) peak * 26;
+			if (i > 0) {
+				// the line between two samples, as small round dots a half pixel apart
+				int steps = Math.max(1, Math.round(Math.max(Math.abs(x - prevX), Math.abs(yy - prevY)) * 2));
+				for (int k = 1; k <= steps; k++) {
+					float f = k / (float) steps;
+					Ui.circle(g, prevX + (x - prevX) * f, prevY + (yy - prevY) * f, 0.9f, c(MenuSkin.fade(Theme.accent(), 0.9f)));
+				}
+			}
+			prevX = x;
+			prevY = yy;
+		}
+
+		// ---- bottom row: three small cards
+		int lowH = 48;
+		int lowY = py + ph - 8 - lowH;
+		int lowW = (cw - 16) / 3;
+		String[] lowTitle = {"THEME", "COSMETICS", "HUD"};
+		String[] lowLine = {Theme.NAMES[Theme.index()] + " accent", "Capes, hats and wings", "Move and resize your HUD"};
+		String[] lowButton = {"Change", "Open", "Edit"};
+		for (int i = 0; i < 3; i++) {
+			int bx = cx + i * (lowW + 8);
+			boolean hover = inside(mx, my, bx, lowY, lowW, lowH);
+			float t = anim("homebtn" + i, hover ? 1f : 0f, dt, 14f);
+			round(g, bx, lowY, lowW, lowH, mix(0x22FFFFFF, MenuSkin.fade(Theme.accent(), 0.7f), t), 13);
+			round(g, bx + 1, lowY + 1, lowW - 2, lowH - 2, mix(0x40000000, 0x50000000, t), 12);
+			bold(g, lowTitle[i], bx + 12, lowY + 10, 0xFF6F7480);
+			text(g, fit(lowLine[i], lowW - 24), bx + 12, lowY + 24, TEXT);
+			text(g, lowButton[i], bx + 12, lowY + 35, mix(MUTED, Theme.accent(), t));
+			if (i == 0) {
+				Ui.circle(g, bx + lowW - 20, lowY + 14, 5, c(Theme.accent()));
+			}
+			final int index = i;
+			click(new Hit(bx, lowY, lowW, lowH, false, v -> {
+				switch (index) {
+					case 0 -> tab = 5;
+					case 1 -> tab = 1;
+					default -> this.minecraft.setScreenAndShow(new RoolHudEditorScreen(this));
+				}
+			}));
+		}
+
+		// ---- middle row: the module groups with a ring, and the active mods with their switches
+		int rowTop = top + heroH + 8;
+		int rowH = lowY - 8 - rowTop;
+		int leftW = (int) ((cw - 8) * 0.54f);
+		int rightW = cw - 8 - leftW;
+		glassCard(g, cx, rowTop, leftW, rowH);
+		bold(g, "MODULES", cx + 12, rowTop + 10, 0xFF6F7480);
+		float ringCx = cx + 12 + 32;
+		float ringCy = rowTop + 22 + (rowH - 22) / 2f;
+		Ui.ring(g, ringCx, ringCy, 28, 3.5f, 1f, c(0x22FFFFFF));
+		float frac = anim("homering", all.isEmpty() ? 0f : enabled / (float) all.size(), dt, 6f);
+		Ui.ring(g, ringCx, ringCy, 28, 3.5f, Math.min(1f, frac), c(Theme.accent()));
+		String en = String.valueOf(enabled);
+		big(g, en, Math.round(ringCx - Ui.widthBig(this.font, en) / 2f), Math.round(ringCy - 9), TEXT);
+		centered(g, "enabled", Math.round(ringCx), Math.round(ringCy + 7), MUTED);
+		String[] groups = {"HUD", "Movement", "Camera", "Visuals", "Performance", "Quality", "Utility"};
+		int gx = cx + 12 + 76;
+		int colW = (leftW - 12 - 76 - 8) / 2;
+		for (int i = 0; i < groups.length; i++) {
+			int gx2 = gx + (i % 2) * colW;
+			int pitch = Math.min(38, (rowH - 36) / 4);
+			int gy = rowTop + 28 + (i / 2) * pitch;
+			if (gy + 22 > rowTop + rowH - 4) {
+				continue;
+			}
+			int on = 0;
+			int total = 0;
+			for (Feature f : all) {
+				if (f.category.label.equals(groups[i])) {
+					total++;
+					if (f.enabled()) {
+						on++;
+					}
+				}
+			}
+			round(g, gx2, gy, 22, 22, 0x1CFFFFFF, 6);
+			Icons.draw(g, iconFor(groups[i]), gx2 + 5, gy + 5, 12, c(mix(0xFF8B93A3, Theme.accent(), total == 0 ? 0f : on / (float) total)));
+			text(g, groups[i], gx2 + 28, gy + 2, TEXT);
+			text(g, on + "/" + total, gx2 + 28, gy + 12, MUTED);
+		}
+
+		int ax = cx + leftW + 8;
+		glassCard(g, ax, rowTop, rightW, rowH);
+		bold(g, "ACTIVE", ax + 12, rowTop + 10, 0xFF6F7480);
+		int ay = rowTop + 24;
+		int shown = 0;
+		for (Feature f : all) {
+			if (!f.enabled() || f instanceof Feature.Installed) {
+				continue;
+			}
+			if (ay + 16 > rowTop + rowH - 4) {
+				break;
+			}
+			drawModIcon(g, f, ax + 12, ay + 2, 11, Theme.accent());
+			text(g, fit(f.name, rightW - 84), ax + 30, ay + 3, TEXT);
+			drawSwitch(g, ax + rightW - 34, ay + 2, "home:" + f.id, true, dt);
+			click(new Hit(ax + rightW - 38, ay - 1, 30, 17, false, v -> {
+				f.setEnabled(false);
+				RoolClient.config.save();
+			}));
+			ay += 19;
+			shown++;
+		}
+		if (shown == 0) {
+			text(g, "Nothing is turned on yet.", ax + 12, ay + 3, MUTED);
+		}
+	}
+
+	private static String subtitleFor(String filter) {
+		return switch (filter) {
+			case "HUD" -> "Elements drawn on your screen";
+			case "Movement" -> "Walk, sprint and sneak your way";
+			case "Camera" -> "Zoom and look around";
+			case "Performance" -> "Make the game run faster";
+			case "Quality" -> "Make the game look and feel better";
+			case "Visuals" -> "How the world and the things in it look";
+			case "Utility" -> "Handy extras";
+			case "Favorites" -> "Mods you marked with a heart";
+			default -> "Everything Rool Client can do";
+		};
+	}
+
 	private void drawMods(GuiGraphicsExtractor g, int px, int py, int pw, int ph, int mx, int my, float dt) {
 		int sw = SIDEBAR;
 		int cx = px + sw + 12;
 		int cw = pw - sw - 24;
 
-		// Header: one row, everything centred on the same line: search box, Edit HUD, then the close button
+		// Header: the page title and a line under it on the left, Edit HUD and the search box on the right
 		int headH = 22;
 		int headY = py + 8;
-		int editW = tw("Edit HUD") + 28;
-		int searchW = cw - editW - 8 - 26;
+		String title = filter.equals("All") ? "All Modules" : filter.equals("Favorites") ? "Favorites" : filter;
+		bold(g, title, cx + 2, py + 11, TEXT);
+		text(g, subtitleFor(filter), cx + 2, py + 23, MUTED);
+		int editW = tw("Edit HUD") + 24;
+		int searchW = Math.min(150, cw / 3);
+		int searchX = cx + cw - searchW - 30;
 		float ft = anim("search", searchFocus ? 1f : 0f, dt, 12f);
-		round(g, cx, headY, searchW, headH, mix(0x00FFFFFF, MenuSkin.fade(Theme.accent(), 0.8f), ft), 11f);
-		round(g, cx + 1, headY + 1, searchW - 2, headH - 2, 0xFF181C26, 10f);
+		round(g, searchX, headY, searchW, headH, mix(0x22FFFFFF, MenuSkin.fade(Theme.accent(), 0.8f), ft), 11f);
+		round(g, searchX + 1, headY + 1, searchW - 2, headH - 2, 0x66000000, 10f);
 		boolean empty = search.length() == 0 && !searchFocus;
-		String shown = empty ? "Search mods..." : fit(search.toString(), searchW - 40) + (searchFocus && (System.currentTimeMillis() / 500) % 2 == 0 ? "|" : "");
-		text(g, shown, cx + 12, headY + (headH - 9) / 2 + 1, empty ? 0xFF6B7384 : TEXT);
-		click(new Hit(cx, headY, searchW, headH, false, v -> searchFocus = true));
+		String shown = empty ? "Search for a module" : fit(search.toString(), searchW - 56) + (searchFocus && (System.currentTimeMillis() / 500) % 2 == 0 ? "|" : "");
+		Icons.draw(g, "search", searchX + 9, headY + (headH - 11) / 2, 11, c(0xFF6B7384));
+		text(g, shown, searchX + 24, headY + (headH - 9) / 2 + 1, empty ? 0xFF6B7384 : TEXT);
+		click(new Hit(searchX, headY, searchW, headH, false, v -> searchFocus = true));
 		if (search.length() > 0) {
 			// a small x at the right end of the box clears the text
-			centered(g, "x", cx + searchW - 12, headY + (headH - 9) / 2 + 1, TEXT);
-			click(new Hit(cx + searchW - 22, headY, 22, headH, false, v -> {
+			Icons.draw(g, "close", searchX + searchW - 18, headY + (headH - 10) / 2, 10, c(TEXT));
+			click(new Hit(searchX + searchW - 22, headY, 22, headH, false, v -> {
 				search.setLength(0);
 				searchFocus = true;
 				scrollTarget = 0;
 			}));
 		}
 
-		int editX = cx + searchW + 8;
+		int editX = searchX - editW - 6;
 		float et = anim("editHudBtn", inside(mx, my, editX, headY, editW, headH) ? 1f : 0f, dt, 14f);
-		round(g, editX, headY, editW, headH, mix(CARD_BORDER, Theme.accent(), et), 11f);
-		round(g, editX + 1, headY + 1, editW - 2, headH - 2, mix(0xFF12151C, Theme.dim(0.8f), et), 10f);
+		round(g, editX, headY, editW, headH, mix(0x22FFFFFF, Theme.accent(), et), 11f);
+		round(g, editX + 1, headY + 1, editW - 2, headH - 2, mix(0x66000000, Theme.dim(0.8f), et), 10f);
 		centered(g, "Edit HUD", editX + editW / 2, headY + (headH - 9) / 2 + 1, mix(MUTED, 0xFFFFFFFF, et));
 		click(new Hit(editX, headY, editW, headH, false, v -> this.minecraft.setScreenAndShow(new RoolHudEditorScreen(this))));
 
-		gridTop = py + 40;
+		gridTop = py + 42;
 		gridBottom = py + ph - 8;
 		List<Feature> list = visibleFeatures();
 		int gap = 2;
-		int cols = 1;
-		int cardW = cw - 8;
-		int cardH = 30;
-		int rows = (list.size() + cols - 1) / cols;
-		int contentH = Math.max(0, rows * (cardH + gap) - gap + 4);
+		int cols = 2;
+		gap = 8;
+		int cardW = (cw - 8 - gap) / 2;
+		int cardH = 44;
+		// Lay the cards out in two columns. An opened card stays in its own column and grows downward; only the cards
+		// below it in that column move down.
+		int[] cardX = new int[list.size()];
+		int[] cardY = new int[list.size()];
+		int[] cardWide = new int[list.size()];
+		int[] cardTall = new int[list.size()];
+		float[] grown = new float[list.size()];
+		int[] cursor = new int[cols];
+		for (int i = 0; i < list.size(); i++) {
+			Feature f = list.get(i);
+			int colIndex = i % cols;
+			float openT = anim("exp:" + f.id, f == expanded ? 1f : 0f, dt, 12f);
+			float full = settingsHeight.getOrDefault(f.id, 30f * (f.settings().size() + 1) + 16f);
+			grown[i] = openT > 0.002f ? full * openT : 0f;
+			cardX[i] = cx + colIndex * (cardW + gap);
+			cardY[i] = cursor[colIndex];
+			cardWide[i] = cardW;
+			cardTall[i] = cardH + Math.round(grown[i]);
+			cursor[colIndex] += cardTall[i] + gap;
+		}
+		int contentH = 0;
+		for (int c0 : cursor) {
+			contentH = Math.max(contentH, c0 - gap + 4);
+		}
 		maxScroll = Math.max(0, contentH - (gridBottom - gridTop));
 		// the list keeps gliding after the wheel stops, then settles
 		scrollTarget += scrollVel * dt;
@@ -762,25 +1089,55 @@ public class RoolMenuScreen extends Screen {
 			scrollVel = 0; // hit an end: stop there
 		}
 		scrollTarget = Math.max(0, Math.min(maxScroll, scrollTarget));
-		scroll += (scrollTarget - scroll) * Math.min(1f, dt * 18f);
+		scroll += (scrollTarget - scroll) * (1f - (float) Math.exp(-dt * 16f)); // the same glide at any frame rate
+		if (Math.abs(scrollTarget - scroll) < 0.02f) {
+			scroll = scrollTarget;
+		}
 
 		if (list.isEmpty()) {
 			centered(g, filter.equals("Favorites") ? "Click the heart on a mod to favorite it." : "No mods match your search.", cx + cw / 2, gridTop + 40, MUTED);
 			return;
 		}
 		g.enableScissor(cx - 4, gridTop - 2, px + pw - 8, gridBottom);
+		// the whole number of pixels moves the cards; the rest slides the picture itself, so the list moves in steps of
+		// one screen pixel, not one menu pixel
+		int scrollWhole = (int) Math.floor(scroll);
+		float scrollFrac = scroll - scrollWhole;
+		g.pose().pushMatrix();
+		g.pose().translate(0, -scrollFrac);
 		for (int i = 0; i < list.size(); i++) {
-			int x = cx + (i % cols) * (cardW + gap);
-			int y = gridTop + 4 + (i / cols) * (cardH + gap) - Math.round(scroll);
-			if (y + cardH < gridTop - 4 || y > gridBottom) {
+			int x = cardX[i];
+			int y = gridTop + 4 + cardY[i] - scrollWhole;
+			if (y + cardTall[i] < gridTop - 4 || y > gridBottom) {
 				continue;
 			}
-			float e = easeOut(((System.nanoTime() - viewStart) / 1_000_000_000f - 0.03f * i) / 0.3f);
+			float e = easeOut(((System.nanoTime() - viewStart) / 1_000_000_000f - 0.03f * Math.min(i, 24)) / 0.3f);
 			float savedFade = fadeMul;
 			fadeMul = savedFade * e;
-			drawModRow(g, list.get(i), x, y + Math.round((1 - e) * 8), cardW, cardH, mx, my, dt);
+			Feature f = list.get(i);
+			drawModRow(g, f, x, y + Math.round((1 - e) * 8), cardWide[i], cardTall[i], mx, my, dt);
+			if (grown[i] > 1f) {
+				// the settings, clipped to the part that has opened so far
+				int sy = y + cardH;
+				int cut = Math.max(gridTop, sy);
+				g.enableScissor(x, cut, x + cardWide[i], Math.min(gridBottom, y + cardTall[i]));
+				List<Feature.Setting> rows = new ArrayList<>();
+				rows.add(Feature.Setting.keybind("Toggle key", () -> RoolClient.config.key(f.id), v -> RoolClient.config.setKey(f.id, v)));
+				rows.addAll(f.settings());
+				int from = hits.size();
+				flatRows = true;
+				int end = drawSettingRows(g, rows, f.id, x + 14, sy + 4, cardWide[i] - 34, mx, my, dt);
+				flatRows = false;
+				for (int k = from; k < hits.size(); k++) {
+					hits.get(k).clipTop = Math.max(gridTop, cut);
+					hits.get(k).clipBottom = Math.min(gridBottom, y + cardTall[i]);
+				}
+				settingsHeight.put(f.id, (float) (end - sy + 6));
+				g.disableScissor();
+			}
 			fadeMul = savedFade;
 		}
+		g.pose().popMatrix();
 		g.disableScissor();
 
 		if (maxScroll > 0) {
@@ -828,31 +1185,62 @@ public class RoolMenuScreen extends Screen {
 	}
 
 	/** One mod as a slim row: logo, name with a line about it below, then category, heart and the switch. */
-	private void drawModRow(GuiGraphicsExtractor g, Feature f, int x, int y, int w, int h, int mx, int my, float dt) {
+	/** Whether a card can open out to show settings in place (installed mods open their own settings screen instead). */
+	private static boolean opensInPlace(Feature f) {
+		return !(f instanceof Feature.Installed);
+	}
+
+	/** A thin chevron made of small dots; dir 1 points down, -1 points up, in between it is mid-turn. */
+	private void chevron(GuiGraphicsExtractor g, float cx, float cy, float dir, int color) {
+		float d = 2f * dir;
+		float[][] seg = {{cx - 3.6f, cy - d, cx, cy + d}, {cx, cy + d, cx + 3.6f, cy - d}};
+		for (float[] l : seg) {
+			for (int i = 0; i <= 8; i++) {
+				float t = i / 8f;
+				Ui.circle(g, l[0] + (l[2] - l[0]) * t, l[1] + (l[3] - l[1]) * t, 0.75f, c(color));
+			}
+		}
+	}
+
+	private void drawModRow(GuiGraphicsExtractor g, Feature f, int x, int y, int w, int fullH, int mx, int my, float dt) {
+		final int h = 44; // the header of the card; an opened card is taller than this
 		boolean visible = my >= gridTop && my < gridBottom;
 		boolean hover = visible && inside(mx, my, x, y, w, h);
 		float ht = anim("tile:" + f.id, hover ? 1f : 0f, dt, 14f);
 		boolean on = f.enabled();
 		float onT = anim("on:" + f.id, on ? 1f : 0f, dt, 14f);
-		if (ht > 0.01f) {
-			round(g, x, y, w, h, mix(0x00FFFFFF, 0x1EFFFFFF, ht), 5);
+		// the card is a soft gradient: lighter at the top, melting into the glass below; an enabled one is tinted with the accent
+		int fill = c(mix(mix(0x2CFFFFFF, 0x3AFFFFFF, ht), (0x5C << 24) | (Theme.accent() & 0xFFFFFF), onT * 0.8f));
+		int edge = c(mix(mix(0x22FFFFFF, 0x3CFFFFFF, ht), (0x80 << 24) | (Theme.accent() & 0xFFFFFF), onT));
+		if (fullH == h) {
+			Ui.fixedGradient(g, x + 1, y + 1, w - 2, fullH - 2, 12, 0.22f, fill);
+			Ui.fixedRing(g, x, y, w, fullH, 13, 1f, edge);
+		} else {
+			// an opened card: the same gradient and outline, stretched from one picture, so nothing is rebuilt as it grows
+			Ui.stretchCard(g, x + 1, y + 1, w - 2, fullH - 2, 12, false, fill);
+			Ui.stretchCard(g, x, y, w, fullH, 13, true, edge);
 		}
-		round(g, x, y + 7, 2, h - 14, MenuSkin.fade(Theme.accent(), onT), 1);
-		drawModIcon(g, f, x + 10, y + (h - 18) / 2, 18, 0xFFFFFFFF);
-		int switchX = x + w - 30;
+		drawModIcon(g, f, x + 14, y + (h - 16) / 2, 16, mix(0xFF9AA2B2, Theme.accent(), onT));
+		int switchX = x + w - 36;
 		boolean fav = RoolClient.config.isFavorite(f.id);
-		int heartX = switchX - 22;
-		String cat = f.category.label;
-		int catX = heartX - 12 - tw(cat);
-		bold(g, fit(f.name, catX - (x + 36) - 8), x + 36, y + 6, TEXT);
-		text(g, fit(f.description, catX - (x + 36) - 8), x + 36, y + 17, MUTED);
-		text(g, cat, catX, y + (h - 9) / 2 + 1, MenuSkin.fade(Theme.accent(), 0.85f));
-		boolean heartHover = visible && inside(mx, my, heartX - 3, y + (h - 14) / 2, 14, 14);
-		float hh = anim("heart:" + f.id, heartHover ? 1f : 0f, dt, 12f);
-		if (fav || hover) {
-			Ui.heart(g, heartX - hh * 0.5f, y + (h - 8) / 2f - hh * 0.5f, 8 + hh, c(fav ? HEART : mix(OFF, 0xFF7A8292, hh)));
+		int heartX = switchX - 20;
+		int textX = x + 40;
+		boolean canOpen = opensInPlace(f);
+		if (canOpen) {
+			// a small arrow tells that the card opens; it turns over while the card is open
+			float openT = anim("exp:" + f.id, f == expanded ? 1f : 0f, dt, 12f);
+			Icons.draw(g, openT > 0.5f ? "chevron-up" : "chevron-down", x + w - 18, y + (h - 12) / 2, 12, c(mix(0xFF8A8E99, TEXT, Math.max(ht, openT))));
 		}
-		drawSwitch(g, switchX, y + (h - 11) / 2, "card:" + f.id, on, dt);
+		bold(g, fit(f.name, heartX - textX - 4), textX, y + 10, TEXT);
+		text(g, fit(f.description, switchX - textX - 8), textX, y + 23, MUTED);
+		boolean heartHover = visible && inside(mx, my, heartX - 3, y + 7, 14, 14);
+		float hh = anim("heart:" + f.id, heartHover ? 1f : 0f, dt, 12f);
+		if (fav) {
+			Ui.heart(g, heartX - hh * 0.5f, y + 11 - hh * 0.5f, 8 + hh, c(HEART));
+		} else if (hover) {
+			Icons.draw(g, "heart", heartX - 1, y + 9, 11, c(mix(OFF, 0xFF7A8292, hh)));
+		}
+		drawSwitch(g, switchX - (canOpen ? 6 : 0), y + (h - 11) / 2, "card:" + f.id, on, dt);
 
 		Hit card = click(new Hit(x, y, w, h, false, v -> {
 			if (f instanceof Feature.Installed inst && (inst.category == Feature.Category.QUALITY || inst.category == Feature.Category.VISUALS || inst.category == Feature.Category.UTILITY) && ModConfigScreens.has(inst.modId)) {
@@ -860,18 +1248,22 @@ public class RoolMenuScreen extends Screen {
 					return;
 				}
 			}
+			if (opensInPlace(f)) {
+				expanded = expanded == f ? null : f;
+				return;
+			}
 			open = f;
 		}));
 		card.clipTop = gridTop;
 		card.clipBottom = gridBottom;
-		Hit heartHit = click(new Hit(heartX - 3, y + (h - 14) / 2, 14, 14, false, v -> {
+		Hit heartHit = click(new Hit(heartX - 3, y + 7, 14, 14, false, v -> {
 			RoolClient.config.toggleFavorite(f.id);
 			RoolClient.config.save();
 		}));
 		heartHit.clipTop = gridTop;
 		heartHit.clipBottom = gridBottom;
 		if (!(f instanceof Feature.Installed)) {
-			Hit sw = click(new Hit(switchX - 4, y + (h - 11) / 2 - 3, 30, 17, false, v -> {
+			Hit sw = click(new Hit(switchX - (canOpen ? 6 : 0) - 4, y + (h - 11) / 2 - 3, 30, 17, false, v -> {
 				f.setEnabled(!f.enabled());
 				RoolClient.config.save();
 			}));
@@ -996,7 +1388,8 @@ public class RoolMenuScreen extends Screen {
 		float bt = anim("back", inside(mx, my, cx, cy - 4, bw, 16) ? 1f : 0f, dt, 12f);
 		round(g, cx, cy - 4, bw, 16, mix(CARD_BORDER, Theme.accent(), bt * 0.7f), 4);
 		round(g, cx + 1, cy - 3, bw - 2, 14, CARD, 3);
-		text(g, "<  Back", cx + 10, cy - 1, mix(MUTED, TEXT, bt));
+		Icons.draw(g, "chevron-left", cx + 6, cy - 2, 11, c(mix(MUTED, TEXT, bt)));
+		text(g, "Back", cx + 20, cy - 1, mix(MUTED, TEXT, bt));
 		click(new Hit(cx, cy - 4, bw, 16, false, v -> embedded.onClose()));
 		drawModIcon(g, embeddedFor, cx + bw + 10, cy - 4, 16, Theme.accent());
 		bold(g, embeddedFor.name, cx + bw + 32, cy - 1, TEXT);
@@ -1061,7 +1454,8 @@ public class RoolMenuScreen extends Screen {
 		float bt = anim("back", inside(mx, my, cx, cy - 4, bw, 16) ? 1f : 0f, dt, 12f);
 		round(g, cx, cy - 4, bw, 16, mix(CARD_BORDER, Theme.accent(), bt * 0.7f), 4);
 		round(g, cx + 1, cy - 3, bw - 2, 14, CARD, 3);
-		text(g, "<  Back", cx + 10, cy - 1, mix(MUTED, TEXT, bt));
+		Icons.draw(g, "chevron-left", cx + 6, cy - 2, 11, c(mix(MUTED, TEXT, bt)));
+		text(g, "Back", cx + 20, cy - 1, mix(MUTED, TEXT, bt));
 		click(new Hit(cx, cy - 4, bw, 16, false, v -> open = null));
 
 		drawModIcon(g, f, cx, cy + 16, 22, Theme.accent());
@@ -1154,30 +1548,87 @@ public class RoolMenuScreen extends Screen {
 	}
 
 	/** Draws every kind of setting as bordered rows and returns the y below the last one. */
+	/** A picture for a setting row, from what it is called and what kind of control it has. */
+	private static String settingIcon(Feature.Setting s) {
+		String l = s.label.toLowerCase();
+		if (l.contains("key")) {
+			return "keyboard";
+		}
+		if (l.contains("zoom")) {
+			return "zoom";
+		}
+		if (l.contains("colo") || l.contains("rainbow")) {
+			return "palette";
+		}
+		if (l.contains("size") || l.contains("scale")) {
+			return "scaling";
+		}
+		if (l.contains("time") || l.contains("clock")) {
+			return "clock";
+		}
+		if (l.contains("cloud")) {
+			return "cloud";
+		}
+		if (l.contains("text") || l.contains("chat")) {
+			return "type";
+		}
+		if (l.contains("move") || l.contains("lower")) {
+			return "move";
+		}
+		if (l.contains("opacity") || l.contains("background") || l.contains("glow") || l.contains("dark") || l.contains("vignette")) {
+			return "sun";
+		}
+		if (l.contains("style") || l.contains("layout")) {
+			return "layers";
+		}
+		if (l.contains("person") || l.contains("name")) {
+			return "person";
+		}
+		return switch (s.kind) {
+			case SLIDER -> "sliders-horizontal";
+			case MODE -> "layers";
+			default -> "toggle-right";
+		};
+	}
+
 	private int drawSettingRows(GuiGraphicsExtractor g, List<Feature.Setting> list, String prefix, int cx, int y, int cw, int mx, int my, float dt) {
 		for (Feature.Setting s : list) {
 			String rowKey = prefix + s.label;
 			boolean rowHover = inside(mx, my, cx, y, cw, 22);
 			float rt = anim("row:" + rowKey, rowHover ? 1f : 0f, dt, 12f);
-			round(g, cx, y, cw, 22, mix(CARD_BORDER, Theme.dim(0.65f), rt * 0.8f), 4);
-			round(g, cx + 1, y + 1, cw - 2, 20, mix(CARD, CARD_HOVER, rt), 3);
-			text(g, s.label, cx + 9, y + 5, TEXT);
+			if (!flatRows) {
+				round(g, cx, y, cw, 22, mix(0x16FFFFFF, Theme.dim(0.65f), rt * 0.8f), 6);
+				round(g, cx + 1, y + 1, cw - 2, 20, mix(0xB0101216, 0xB01A1D24, rt), 5);
+			}
+			Icons.draw(g, settingIcon(s), cx + (flatRows ? 2 : 8), y + 4, 11, c(mix(0xFF7C8596, 0xFFC9CBD2, rt)));
+			text(g, s.label, cx + (flatRows ? 17 : 23), y + 5, flatRows ? mix(0xFFC9CBD2, TEXT, rt) : TEXT);
 			int extra = 0;
 			switch (s.kind) {
 				case SLIDER -> {
-					int trackW = 110;
-					int tx = cx + cw - trackW - 14;
+					int trackW = flatRows ? Math.max(60, cw - 150) : 110;
+					int tx = cx + cw - trackW - (flatRows ? 40 : 14);
 					double value = s.getNum.getAsDouble();
 					float frac = (float) ((value - s.min) / (s.max - s.min));
-					round(g, tx, y + 9, trackW, 4, OFF, 2);
-					round(g, tx, y + 9, Math.max(4, Math.round(frac * trackW)), 4, Theme.accent(), 2);
-					Ui.circle(g, tx + frac * trackW, y + 11, 4.2f, c(0xFFFFFFFF));
+					if (flatRows) {
+						round(g, tx, y + 8.5f, trackW, 3, 0x30FFFFFF, 1.5f);
+						round(g, tx, y + 8.5f, Math.max(3, Math.round(frac * trackW)), 3, mix(0xFFB9C7F5, Theme.accent(), 0.6f), 1.5f);
+						Ui.circle(g, tx + frac * trackW, y + 10, 6.5f, c(0x26FFFFFF));
+						Ui.circle(g, tx + frac * trackW, y + 10, 4.6f, c(0xFFFFFFFF));
+					} else {
+						round(g, tx, y + 9, trackW, 4, OFF, 2);
+						round(g, tx, y + 9, Math.max(4, Math.round(frac * trackW)), 4, Theme.accent(), 2);
+						Ui.circle(g, tx + frac * trackW, y + 11, 4.2f, c(0xFFFFFFFF));
+					}
 					String valueText = String.format(s.format, value);
-					text(g, valueText, tx - tw(valueText) - 10, y + 5, Theme.accent());
+					if (flatRows) {
+						text(g, valueText, cx + cw - tw(valueText), y + 5, TEXT);
+					} else {
+						text(g, valueText, tx - tw(valueText) - 10, y + 5, Theme.accent());
+					}
 					click(new Hit(tx - 4, y + 2, trackW + 8, 18, true, fr -> s.setNum.accept(s.min + fr * (s.max - s.min))));
 				}
 				case TOGGLE -> {
-					drawSwitch(g, cx + cw - 32, y + 5, rowKey, s.getBool.getAsBoolean(), dt);
+					drawSwitch(g, flatRows ? cx + cw - 22 : cx + cw - 32, flatRows ? y + 4 : y + 5, rowKey, s.getBool.getAsBoolean(), dt);
 					click(new Hit(cx, y, cw, 22, false, v -> {
 						s.setBool.accept(!s.getBool.getAsBoolean());
 						RoolClient.config.save();
@@ -1189,12 +1640,32 @@ public class RoolMenuScreen extends Screen {
 					String shown = waiting ? "Press a key..." : code < 0 ? "Not set" : keyName(code);
 					int bw = tw(shown) + 16;
 					float bt = anim("bind:" + rowKey, waiting ? 1f : rowHover ? 0.4f : 0f, dt, 12f);
-					round(g, cx + cw - bw - 8, y + 4, bw, 14, mix(0xFF232833, Theme.dim(0.78f), bt), 4);
-					centered(g, shown, cx + cw - bw / 2 - 8, y + 6, waiting ? 0xFFFFFFFF : code < 0 ? MUTED : TEXT);
+					round(g, cx + cw - bw - (flatRows ? 0 : 8), flatRows ? y + 3 : y + 4, bw, 14, flatRows ? mix(0x24FFFFFF, Theme.dim(0.78f), bt) : mix(0xFF232833, Theme.dim(0.78f), bt), 5);
+					centered(g, shown, cx + cw - bw / 2 - (flatRows ? 0 : 8), flatRows ? y + 5 : y + 6, waiting ? 0xFFFFFFFF : code < 0 ? MUTED : TEXT);
 					click(new Hit(cx, y, cw, 22, false, v -> binding = waiting ? null : s));
 				}
 				case MODE -> {
 					int current = s.getInt.getAsInt();
+					if (flatRows) {
+						// a pill with the current choice and an arrow on each side
+						int n = s.options.length;
+						String shown = s.options[Math.max(0, Math.min(n - 1, current))];
+						int pw = Math.max(86, tw(shown) + 44);
+						int pxl = cx + cw - pw;
+						round(g, pxl, y + 1, pw, 18, mix(0x1CFFFFFF, 0x2CFFFFFF, rt), 9);
+						centered(g, shown, pxl + pw / 2, y + 5, TEXT);
+						Icons.draw(g, "chevron-left", pxl + 4, y + 4, 11, c(MUTED));
+						Icons.draw(g, "chevron-right", pxl + pw - 15, y + 4, 11, c(MUTED));
+						click(new Hit(pxl, y + 1, pw / 2, 18, false, v -> {
+							s.setInt.accept((current + n - 1) % n);
+							RoolClient.config.save();
+						}));
+						click(new Hit(pxl + pw / 2, y + 1, pw / 2, 18, false, v -> {
+							s.setInt.accept((current + 1) % n);
+							RoolClient.config.save();
+						}));
+						break;
+					}
 					int total = -3;
 					for (String o : s.options) {
 						total += tw(o) + 14 + 3;
@@ -1216,6 +1687,26 @@ public class RoolMenuScreen extends Screen {
 				}
 				case COLOR -> {
 					int argb = s.getInt.getAsInt();
+					if (flatRows) {
+						int[] dots = {0xFFFFFFFF, 0xFFF48FB1, 0xFFB39DFF, 0xFF7FB8FF, 0xFF7BE0A0, 0xFFFFD27A, 0xFF8FA8FF};
+						int dx = cx + cw - dots.length * 18 + 9;
+						for (int k = 0; k < dots.length; k++) {
+							int cxk = dx + k * 18;
+							int rgb = dots[k] & 0xFFFFFF;
+							boolean picked = (argb & 0xFFFFFF) == rgb;
+							float pt = anim("dot:" + rowKey + k, picked ? 1f : 0f, dt, 14f);
+							if (pt > 0.01f) {
+								Ui.circle(g, cxk, y + 10, 9f, MenuSkin.fade(0xFFFFFFFF, 0.55f * pt));
+								Ui.circle(g, cxk, y + 10, 7.6f, c(0xFF202228));
+							}
+							Ui.circle(g, cxk, y + 10, 6.2f, c(dots[k]));
+							click(new Hit(cxk - 8, y + 2, 16, 16, false, v -> {
+								s.setInt.accept((s.getInt.getAsInt() & 0xFF000000) | rgb);
+								RoolClient.config.save();
+							}));
+						}
+						break;
+					}
 					String shown = String.format("#%06X  %d%%", argb & 0xFFFFFF, Math.round(((argb >>> 24) & 0xFF) * 100f / 255f));
 					int swW = 26;
 					int sx = cx + cw - swW - 8;
@@ -1248,7 +1739,7 @@ public class RoolMenuScreen extends Screen {
 					}
 				}
 			}
-			y += 26 + extra;
+			y += (flatRows ? 24 : 26) + extra;
 		}
 		return y;
 	}
@@ -1309,6 +1800,43 @@ public class RoolMenuScreen extends Screen {
 			List<Feature.Setting> custom = List.of(Feature.Setting.color("Custom color", () -> Theme.swatch(Theme.CUSTOM), v -> RoolClient.config.setColor("accent.custom", v | 0xFF000000)));
 			y = drawSettingRows(g, custom, "themes.custom", cx, y, cw, mx, my, dt);
 		}
+		section(g, "Menu background", cx, y, cw);
+		y += 18;
+		List<String> choices = new ArrayList<>();
+		choices.add("");
+		choices.addAll(LiveBackground.names());
+		List<LiveBackground.Wallpaper> engine = LiveBackground.wallpaperEngine();
+		java.util.Map<String, String> titles = new java.util.HashMap<>();
+		for (int k = 0; k < Math.min(engine.size(), 15); k++) {
+			choices.add(engine.get(k).path());
+			titles.put(engine.get(k).path(), engine.get(k).title());
+		}
+		int bx = cx;
+		for (String choice : choices) {
+			String label = choice.isEmpty() ? "Panorama" : titles.containsKey(choice) ? fit(titles.get(choice), 110) : fit(choice.replaceFirst("\\.[^.]+$", ""), 110);
+			int bw = tw(label) + 26;
+			if (bx + bw > cx + cw) {
+				bx = cx;
+				y += 26;
+			}
+			boolean on = LiveBackground.selected().equals(choice);
+			boolean hov = inside(mx, my, bx, y, bw, 20);
+			float t = anim("bg:" + choice, on ? 1f : hov ? 0.5f : 0f, dt, 12f);
+			Ui.fixedRect(g, bx, y, bw, 20, 10, c(mix(0x22FFFFFF, (0x60 << 24) | (Theme.accent() & 0xFFFFFF), t)));
+			centered(g, label, bx + bw / 2, y + 6, mix(MUTED, TEXT, t));
+			click(new Hit(bx, y, bw, 20, false, v -> LiveBackground.select(choice)));
+			bx += bw + 6;
+		}
+		y += 26;
+		drawButton(g, cx, y, 110, 16, "Open folder", "bgfolder", mx, my, dt, LiveBackground::openFolder);
+		text(g, "Put a GIF, PNG, JPG or video in it. Wallpaper Engine videos show up above.", cx + 118, y + 4, MUTED);
+		y += 24;
+		y = drawSettingRows(g, List.of(Feature.Setting.mode("Video quality", new String[] {"480p", "720p", "1080p"}, LiveBackground::quality, LiveBackground::setQuality)), "themes.bgq", cx, y, cw, mx, my, dt);
+		if (LiveBackground.ffmpegMissing()) {
+			text(g, "Videos need ffmpeg, which was not found. Install it and restart the game.", cx, y, 0xFFE0707A);
+			y += 12;
+		}
+		y += 6;
 		section(g, "Animations", cx, y, cw);
 		y += 16;
 		List<Feature.Setting> anim = List.of(

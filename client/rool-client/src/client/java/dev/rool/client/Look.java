@@ -24,6 +24,6 @@ public final class Look {
 		if (!RoolClient.config.flag("look", false)) {
 			return null;
 		}
-		return Identifier.fromNamespaceAndPath("roolclient", "look_" + PRESETS[preset()] + "_" + (strength() + 1) + (RoolClient.config.flag("look.glow", true) ? "g" : ""));
+		return Identifier.fromNamespaceAndPath("roolclient", "look_" + PRESETS[preset()] + "_" + (strength() + 1) + (RoolClient.config.flag("look.glow", false) ? "g" : ""));
 	}
 }

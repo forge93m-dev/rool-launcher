@@ -1,5 +1,6 @@
 package dev.rool.client;
 
+import net.minecraft.resources.Identifier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -254,13 +255,18 @@ public final class HudFeatures {
 			return list;
 		}
 
+		private boolean numbers() {
+			return RoolClient.config.flag("armor.numbers", true);
+		}
+
 		private boolean horizontal() {
-			return RoolClient.config.flag("armor.horizontal", false);
+			return RoolClient.config.flag("armor.horizontal", true);
 		}
 
 		@Override
 		public List<Setting> settings() {
 			List<Setting> s = new ArrayList<>(super.settings());
+			s.add(Setting.mode("Durability numbers", new String[] {"Off", "On"}, () -> numbers() ? 1 : 0, v -> RoolClient.config.setFlag("armor.numbers", v == 1)));
 			s.add(Setting.mode("Layout", new String[] {"Vertical", "Horizontal"}, () -> horizontal() ? 1 : 0, v -> RoolClient.config.setFlag("armor.horizontal", v == 1)));
 			return s;
 		}
@@ -268,7 +274,7 @@ public final class HudFeatures {
 		@Override
 		public int width(Context c) {
 			if (horizontal()) {
-				return Math.max(1, pieces(c).size()) * 26 + 6;
+				return 82; // four slots cut from the vanilla hotbar picture
 			}
 			return 16 + 4 + hWidth(c.font(), "0000") + 10;
 		}
@@ -276,26 +282,103 @@ public final class HudFeatures {
 		@Override
 		public int height(Context c) {
 			if (horizontal()) {
-				return 30;
+				return numbers() ? 32 : 22; // room for the numbers above the slots
 			}
 			int rows = Math.max(1, pieces(c).size());
 			return rows * 18 + 3;
 		}
 
+		private static final Identifier HOTBAR = Identifier.fromNamespaceAndPath("minecraft", "textures/gui/sprites/hud/hotbar.png");
+
+		/** The four armor stacks in slot order (empty ones stay empty), or sample pieces in the editor. */
+		private List<ItemStack> slots(Context c) {
+			List<ItemStack> list = new ArrayList<>();
+			if (!c.preview() && c.mc().player != null) {
+				for (EquipmentSlot s : SLOTS) {
+					list.add(c.mc().player.getItemBySlot(s));
+				}
+				return list;
+			}
+			try {
+				for (Item i : SAMPLE) {
+					list.add(new ItemStack(i));
+				}
+			} catch (RuntimeException e) {
+				// Items are not available before a world loads; the editor shows plain placeholders.
+			}
+			return list;
+		}
+
+		/** The armor slots, like uku's Armor HUD: the vanilla hotbar picture cut to four slots, each piece with its durability bar like an item in the hotbar. */
+		private void drawRow(GuiGraphicsExtractor g, int x, int y, Context c) {
+			List<ItemStack> list = slots(c);
+			if (!c.preview() && list.stream().allMatch(ItemStack::isEmpty)) {
+				return;
+			}
+			int top = y; // the top of the numbers
+			if (numbers()) {
+				y += 10;
+			}
+			Compat.blit(g, HOTBAR, x, y, 0f, 0f, 79, 22, 182, 22, 0xFFFFFFFF);
+			Compat.blit(g, HOTBAR, x + 79, y, 179f, 0f, 3, 22, 182, 22, 0xFFFFFFFF); // the right end of the bar
+			boolean low = false;
+			for (int i = 0; i < 4; i++) {
+				int ix = x + 3 + i * 20;
+				int iy = y + 3;
+				ItemStack st = list.isEmpty() ? ItemStack.EMPTY : list.get(i);
+				if (list.isEmpty()) {
+					g.fill(ix + 1, iy + 2, ix + 15, iy + 14, 0x602CDD85);
+					continue;
+				}
+				if (st.isEmpty()) {
+					continue;
+				}
+				try {
+					g.item(st, ix, iy);
+				} catch (RuntimeException e) {
+					g.fill(ix + 1, iy + 2, ix + 15, iy + 14, 0x602CDD85);
+				}
+				if (st.isDamageableItem()) {
+					float frac = (st.getMaxDamage() - st.getDamageValue()) / (float) st.getMaxDamage();
+					int col = frac > 0.6f ? 0xFF7CFC00 : frac > 0.25f ? 0xFFF1C40F : 0xFFFF2B2B;
+					if (st.getDamageValue() > 0) {
+						int bw = Math.max(1, Math.round(frac * 13));
+						g.fill(ix + 2, iy + 13, ix + 15, iy + 15, 0xFF000000);
+						g.fill(ix + 2, iy + 13, ix + 2 + bw, iy + 14, col);
+					}
+					low |= frac <= 0.15f;
+					if (numbers()) {
+						String num = String.valueOf(st.getMaxDamage() - st.getDamageValue());
+						hText(g, c.font(), num, ix + 8 - hWidth(c.font(), num) / 2, top + 1, col, false, false);
+					}
+				}
+			}
+			if (low) {
+				g.fill(x + 74, y - 3, x + 83, y + 5, 0xFFD62E2E); // a red mark when a piece is about to break
+				hText(g, c.font(), "!", x + 77, y - 2, 0xFFFFFFFF, false, false);
+			}
+		}
+
 		@Override
 		public void draw(GuiGraphicsExtractor g, int x, int y, Context c) {
+			if (horizontal()) {
+				drawRow(g, x, y, c);
+				return;
+			}
 			List<ItemStack> list = pieces(c);
 			if (list.isEmpty() && !c.preview()) {
 				return;
 			}
-			box(g, x, y, width(c), height(c));
 			boolean row = horizontal();
+			if (!row) {
+				box(g, x, y, width(c), height(c));
+			}
 			int count = list.isEmpty() ? 4 : list.size();
 			for (int i = 0; i < count; i++) {
-				int ix = row ? x + 5 + i * 26 : x + 5;
-				int iy = row ? y + 2 : y + 3 + i * 18;
+				int ix = row ? x + 4 + i * 24 : x + 5;
+				int iy = row ? y + 12 : y + 3 + i * 18;
 				int tx = row ? ix : x + 26;
-				int ty = row ? y + 19 : iy + 5;
+				int ty = row ? y + 1 : iy + 5;
 				String text;
 				int color;
 				if (list.isEmpty()) {
@@ -313,6 +396,9 @@ public final class HudFeatures {
 					float frac = st.isDamageableItem() ? left / (float) st.getMaxDamage() : 1f;
 					color = frac > 0.6f ? 0xFF2CDD85 : frac > 0.25f ? 0xFFF1C40F : 0xFFFF5D6C;
 					text = String.valueOf(left);
+				}
+				if (row) {
+					tx = ix + 8 - hWidth(c.font(), text) / 2; // the number sits centred above its piece
 				}
 				hText(g, c.font(), text, tx, ty, color, false, false);
 			}

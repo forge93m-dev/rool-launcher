@@ -326,10 +326,64 @@ public final class Icons {
 		}
 	}
 
-	private static final java.util.Set<String> KNOWN = java.util.Set.of("zoom", "sprint", "sneak", "menus", "fps", "ping", "coords", "armor", "potions", "target", "biome", "compass", "itemcount", "person", "people", "globe", "gear", "mods", "close", "fullscreen", "play", "keyboard", "shirt", "crown", "palette", "cube");
+	private static final java.util.Set<String> KNOWN = java.util.Set.of("zoom", "sprint", "sneak", "menus", "fps", "ping", "coords", "armor", "potions", "target", "biome", "compass", "itemcount", "person", "people", "globe", "gear", "mods", "close", "fullscreen", "play", "keyboard", "shirt", "crown", "palette", "cube", "puzzle", "logout");
+
+	/** Our icon names, and the Lucide picture (ISC licence, see icons/LICENSE-Lucide.txt) that stands in for each. */
+	private static final Map<String, String> LUCIDE = Map.ofEntries(
+		Map.entry("zoom", "zoom-in"), Map.entry("sprint", "footprints"), Map.entry("sneak", "arrow-down-to-line"),
+		Map.entry("menus", "panel-top"), Map.entry("fps", "gauge"), Map.entry("ping", "wifi"), Map.entry("coords", "map-pin"),
+		Map.entry("armor", "shield"), Map.entry("potions", "flask-conical"), Map.entry("target", "crosshair"),
+		Map.entry("biome", "trees"), Map.entry("compass", "compass"), Map.entry("itemcount", "hash"),
+		Map.entry("person", "user"), Map.entry("people", "users"), Map.entry("globe", "globe"), Map.entry("gear", "settings"),
+		Map.entry("mods", "layout-grid"), Map.entry("shirt", "shirt"), Map.entry("crown", "crown"), Map.entry("palette", "palette"),
+		Map.entry("cube", "box"), Map.entry("close", "x"), Map.entry("fullscreen", "maximize"), Map.entry("play", "play"),
+		Map.entry("keyboard", "keyboard"), Map.entry("home", "house"), Map.entry("search", "search"), Map.entry("hud", "layout-dashboard"),
+		Map.entry("sparkles", "sparkles"), Map.entry("chevron-down", "chevron-down"), Map.entry("chevron-up", "chevron-up"),
+		Map.entry("chevron-left", "chevron-left"), Map.entry("chevron-right", "chevron-right"), Map.entry("check", "check"),
+		Map.entry("sliders-horizontal", "sliders-horizontal"), Map.entry("toggle-right", "toggle-right"), Map.entry("layers", "layers"), Map.entry("scaling", "scaling"), Map.entry("type", "type"), Map.entry("clock", "clock"), Map.entry("sun", "sun"), Map.entry("cloud", "cloud"), Map.entry("move", "move"), Map.entry("zap", "zap"), Map.entry("list-checks", "list-checks"), Map.entry("camera", "camera"), Map.entry("eye", "eye"), Map.entry("heart", "heart"), Map.entry("monitor", "monitor"), Map.entry("puzzle", "puzzle"), Map.entry("logout", "log-out"));
+
+	private static final Map<String, java.awt.image.BufferedImage> SOURCES = new HashMap<>();
+
+	private static java.awt.image.BufferedImage source(String lucide) {
+		return SOURCES.computeIfAbsent(lucide, k -> {
+			try (java.io.InputStream in = Icons.class.getResourceAsStream("/assets/roolclient/icons/" + k + ".png")) {
+				return in == null ? null : javax.imageio.ImageIO.read(in);
+			} catch (Exception e) {
+				return null;
+			}
+		});
+	}
 
 	public static boolean has(String id) {
-		return KNOWN.contains(id);
+		return KNOWN.contains(id) || (LUCIDE.containsKey(id) && source(LUCIDE.get(id)) != null);
+	}
+
+	/** The Lucide picture shrunk (averaging, so the lines stay smooth) to exactly n by n. */
+	private static Identifier lucideTexture(String id, int n) {
+		return CACHE.computeIfAbsent("L" + id + "@" + n, k -> {
+			java.awt.image.BufferedImage src = source(LUCIDE.get(id));
+			int sw = src.getWidth();
+			int sh = src.getHeight();
+			NativeImage image = new NativeImage(NativeImage.Format.RGBA, n, n, false);
+			for (int py = 0; py < n; py++) {
+				for (int px = 0; px < n; px++) {
+					int x0 = px * sw / n;
+					int x1 = Math.max(x0 + 1, (px + 1) * sw / n);
+					int y0 = py * sh / n;
+					int y1 = Math.max(y0 + 1, (py + 1) * sh / n);
+					long sum = 0;
+					int count = 0;
+					for (int yy = y0; yy < y1; yy++) {
+						for (int xx = x0; xx < x1; xx++) {
+							sum += src.getRGB(xx, yy) >>> 24;
+							count++;
+						}
+					}
+					image.setPixelABGR(px, py, ((int) (sum / count)) << 24 | 0x00FFFFFF);
+				}
+			}
+			return Ui.register("icon/l_" + id + "_" + n, image);
+		});
 	}
 
 	private static Identifier texture(String id, int n) {
@@ -353,7 +407,8 @@ public final class Icons {
 			return false;
 		}
 		int n = Math.max(8, size * Ui.scale()); // drawn at exactly the size it is shown, so the edges stay smooth
-		Compat.blit(g, texture(id, n), x, y, 0f, 0f, size, size, n, n, n, n, argb);
+		Identifier tex = LUCIDE.containsKey(id) && source(LUCIDE.get(id)) != null ? lucideTexture(id, n) : texture(id, n);
+		Compat.blit(g, tex, x, y, 0f, 0f, size, size, n, n, n, n, argb);
 		return true;
 	}
 }

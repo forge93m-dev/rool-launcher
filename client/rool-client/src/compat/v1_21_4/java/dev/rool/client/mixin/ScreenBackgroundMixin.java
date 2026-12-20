@@ -23,6 +23,7 @@ public abstract class ScreenBackgroundMixin {
 	private void roolclient$tint(GuiGraphics g, float partialTick, CallbackInfo ci) {
 		if (MenuSkin.active() && dev.rool.client.RoolClient.config.flag("menus.bg", true)) {
 			Screen s = (Screen) (Object) this;
+			dev.rool.client.LiveBackground.draw(g, s.width, s.height);
 			g.fill(0, 0, s.width, s.height, 0x70070A10);
 		}
 	}

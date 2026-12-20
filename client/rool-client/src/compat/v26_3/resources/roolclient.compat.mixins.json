@@ -10,7 +10,12 @@
 		"HudOverlayMixin",
 		"BlockOutlineMixin",
 		"LookMixin",
-		"NameSizeMixin"
+		"NameSizeMixin",
+		"MenuFpsMixin",
+		"StartupScreenMixin",
+		"WorldLoadingMixin",
+		"WorldMessageMixin",
+		"ProgressLoadingMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

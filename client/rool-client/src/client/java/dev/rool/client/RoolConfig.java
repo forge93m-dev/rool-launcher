@@ -28,6 +28,8 @@ public final class RoolConfig {
 	public Map<String, Boolean> enabled = new HashMap<>();
 	/** Per-mod options such as "fps.bg". */
 	public Map<String, Boolean> flags = new HashMap<>();
+	/** File name of the picture or GIF behind the menus, from the roolclient/backgrounds folder (empty for the panorama). */
+	public String menuBackground = "";
 	/** Feature ids the player marked as favorites. */
 	public Set<String> favorites = new LinkedHashSet<>();
 	/** HUD positions as fractions of the free screen space, by feature id: [x, y]. */

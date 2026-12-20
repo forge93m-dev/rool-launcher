@@ -14,7 +14,7 @@ public class OwnNameMixin {
 	/** Nameplates: your own name is shown above you when you look at yourself in third person. */
 	@Inject(method = "shouldShowName(Lnet/minecraft/world/entity/LivingEntity;)Z", at = @At("RETURN"), cancellable = true)
 	private void roolclient$own(LivingEntity entity, CallbackInfoReturnable<Boolean> cir) {
-		if (cir.getReturnValueZ() || !RoolClient.config.flag("nameplates", false) || !RoolClient.config.flag("nameplates.own", false)) {
+		if (cir.getReturnValueZ() || !(RoolClient.config.flag("ownname", true) || (RoolClient.config.flag("nameplates", false) && RoolClient.config.flag("nameplates.own", false)))) {
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();

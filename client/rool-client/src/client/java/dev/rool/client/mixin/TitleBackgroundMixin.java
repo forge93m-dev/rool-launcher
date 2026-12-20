@@ -14,6 +14,8 @@ public abstract class TitleBackgroundMixin {
 	@Inject(method = "extractBackground", at = @At("RETURN"))
 	private void roolclient$soften(GuiGraphicsExtractor g, int mx, int my, float partialTick, CallbackInfo ci) {
 		if (MenuSkin.active() && dev.rool.client.RoolClient.config.flag("menus.bg", true)) {
+			net.minecraft.client.gui.screens.Screen self = (net.minecraft.client.gui.screens.Screen) (Object) this;
+			dev.rool.client.LiveBackground.draw(g, self.width, self.height);
 			((ScreenInvoker) (Object) this).roolclient$blur(g);
 		}
 	}
