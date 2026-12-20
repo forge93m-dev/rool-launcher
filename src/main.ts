@@ -34,6 +34,8 @@ interface Profile {
   bundles?: { performance?: boolean; quality?: boolean; visual?: boolean; utility?: boolean; crash?: boolean };
   ramMax?: number; // overrides the global setting
   javaPath?: string; // overrides the global setting
+  /** The folder under instances/ that holds this profile's game files; a missing value means the folder is named after the id. */
+  dir?: string;
   lastPlayed?: number;
   playTime?: number; // milliseconds spent in the game with this profile
 }
@@ -286,7 +288,32 @@ const profileById = (id: string) => {
   if (!p) throw new Error('Profile not found');
   return p;
 };
-const instanceDir = (id: string) => path.join(root, 'instances', id);
+const instancesRoot = () => path.join(root, 'instances');
+const instanceDir = (id: string) => path.join(instancesRoot(), config.profiles.find((p) => p.id === id)?.dir ?? id);
+
+/** A folder name for a profile: its own name, made safe for Windows, with " (1)", " (2)" ... added when the name is taken. */
+function folderName(name: string, self?: Profile): string {
+  let base = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '').replace(/[. ]+$/, '').trim().slice(0, 60);
+  if (!base || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(base)) base = 'Profile';
+  const taken = (n: string) =>
+    fs.existsSync(path.join(instancesRoot(), n)) || config.profiles.some((p) => p !== self && (p.dir ?? p.id).toLowerCase() === n.toLowerCase());
+  let n = base;
+  for (let i = 1; taken(n); i++) n = `${base} (${i})`;
+  return n;
+}
+
+/** Gives the profile a folder named after it; a folder that already exists under the id is renamed. Keeps the id folder when that fails. */
+function adoptFolder(p: Profile) {
+  if (p.dir) return;
+  const from = path.join(instancesRoot(), p.id);
+  try {
+    const name = folderName(p.name, p);
+    if (fs.existsSync(from)) fs.renameSync(from, path.join(instancesRoot(), name));
+    p.dir = name;
+  } catch {
+    /* the game may be using the folder: it stays under its id and is tried again next start */
+  }
+}
 const backupsDir = (id: string) => path.join(root, 'backups', id);
 
 async function resolveVersionId(p: Profile): Promise<string> {
@@ -394,6 +421,7 @@ function registerIpc() {
     else {
       const np: Profile = { id: crypto.randomUUID(), name, version: p.version, color: p.color ?? Math.floor(Math.random() * 360), loader, ramMax, javaPath, roolClient, bundles };
       config.profiles.push(np);
+      adoptFolder(np);
       config.selected = np.id;
     }
     saveConfig();
@@ -407,13 +435,14 @@ function registerIpc() {
   });
   ipcMain.handle('profile:duplicate', async (_e, id: string) => {
     const src = profileById(id);
-    const copy: Profile = { ...src, id: crypto.randomUUID(), name: uniqueName(src.name), lastPlayed: undefined };
+    const copy: Profile = { ...src, id: crypto.randomUUID(), name: uniqueName(src.name), lastPlayed: undefined, dir: undefined };
+    copy.dir = folderName(copy.name);
+    config.profiles.push(copy);
     // Copy the setup (mods, configs, options, servers) but not the worlds.
     for (const item of ['mods', 'config', 'options.txt', 'servers.dat']) {
       const from = path.join(instanceDir(src.id), item);
       if (fs.existsSync(from)) await fsp.cp(from, path.join(instanceDir(copy.id), item), { recursive: true });
     }
-    config.profiles.push(copy);
     config.selected = copy.id;
     saveConfig();
     return config;
@@ -545,6 +574,7 @@ function registerIpc() {
           try {
             const meta = await modpack.installPack('', dir, (pct, label) => send('pack-progress', { pct, label }), { localFile: file });
             config.profiles.push({ id, name: uniqueName(meta.name), version: meta.mc, color: Math.floor(Math.random() * 12) * 30, loader: meta.loader, loaderVersion: meta.loaderVersion });
+            adoptFolder(config.profiles[config.profiles.length - 1]);
             config.selected = id;
             saveConfig();
             done.push(name);
@@ -572,6 +602,7 @@ function registerIpc() {
       const totalMb = Math.floor(os.totalmem() / 1048576);
       const ramMax = Math.max(config.ramMax, Math.min(6144, Math.floor(totalMb / 2 / 256) * 256));
       config.profiles.push({ id, name: uniqueName(meta.name), version: meta.mc, color: Math.floor(Math.random() * 12) * 30, loader: meta.loader, loaderVersion: meta.loaderVersion, ramMax: ramMax > config.ramMax ? ramMax : undefined });
+      adoptFolder(config.profiles[config.profiles.length - 1]);
       config.selected = id;
       saveConfig();
       return config;
@@ -768,6 +799,7 @@ function registerIpc() {
         }
       }
       config.profiles.push({ id, name: uniqueName(s.name || 'Shared profile'), version: mc, color: s.color, loader, loaderVersion, ramMax: s.ram, roolClient: s.rc && loader === 'fabric' && clientSupports(mc) ? true : undefined });
+      adoptFolder(config.profiles[config.profiles.length - 1]);
       config.selected = id;
       saveConfig();
       return { config, failed, skipped: s.skipped ?? 0 };
@@ -799,6 +831,7 @@ function registerIpc() {
   };
   const newProfile = (p: Profile) => {
     config.profiles.push(p);
+    adoptFolder(p);
     config.selected = p.id;
     saveConfig();
   };
@@ -1053,6 +1086,8 @@ else {
   });
   app.whenReady().then(() => {
     loadConfig();
+    for (const p of config.profiles) adoptFolder(p); // older profiles still sit in folders named by a random code
+    saveConfig();
     registerIpc();
     createWindow();
   });
