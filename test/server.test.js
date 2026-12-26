@@ -172,6 +172,20 @@ test('dancing along keeps the time of whoever began', async () => {
   assert.strictEqual((await dance({ name: 'Third', id: 'boat', with: 'Leader' })).status, 400, 'nobody to follow any more');
 });
 
+test('everything comes in one file, and an item keeps its version until it changes', async () => {
+  const list = (await call('GET', '/v1/catalog')).body;
+  const all = JSON.parse(require('zlib').gunzipSync((await call('GET', '/v1/pack')).body).toString('utf8'));
+  assert.deepStrictEqual(Object.keys(all).sort(), list.map((c) => c.id).sort());
+  for (const c of list) {
+    assert.match(c.v, /^[a-f0-9]{12}$/);
+    assert.strictEqual(all[c.id].v, c.v);
+    assert.strictEqual(!!all[c.id].model, !!c.model);
+  }
+  const some = list.find((c) => c.model);
+  assert.ok(Buffer.from(all[some.id].png, 'base64').equals((await call('GET', `/v1/asset/${some.id}.png`)).body));
+  assert.deepStrictEqual(all[some.id].model, (await call('GET', `/v1/model/${some.id}.json`)).body);
+});
+
 test('updates endpoint answers', async () => {
   const { body } = await call('GET', '/v1/updates');
   assert.ok(body.launcher.version && body.client.version);

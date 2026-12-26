@@ -13,6 +13,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
@@ -36,7 +38,7 @@ public final class CapeStore {
 	private static final String ID = "[a-z0-9_-]{1,32}";
 
 	/** One thing the server offers. A moving cape has several frames. */
-	public record Item(String id, String name, String type, int frames, int frameMs, boolean model, String set) {}
+	public record Item(String id, String name, String type, int frames, int frameMs, boolean model, String set, String version) {}
 
 	/** Everything that can be worn at the same time. */
 	static final List<String> SLOTS = List.of("cape", "wings", "hat", "face", "body", "hands", "feet", "extra");
@@ -71,6 +73,8 @@ public final class CapeStore {
 	}
 
 	private static volatile boolean busy;
+	private static boolean warmed;
+	private static int warmTicks;
 	private static String lastNames = "";
 	private static int cooldown;
 
@@ -137,7 +141,8 @@ public final class CapeStore {
 					int frames = o.has("frames") ? Math.max(1, Math.min(32, o.get("frames").getAsInt())) : 1;
 					int ms = o.has("frameMs") ? o.get("frameMs").getAsInt() : 100;
 					boolean model = o.has("model") && o.get("model").getAsBoolean();
-					Item item = new Item(id, o.get("name").getAsString(), type, frames, ms, model, o.has("set") ? o.get("set").getAsString() : null);
+					Item item = new Item(id, o.get("name").getAsString(), type, frames, ms, model, o.has("set") ? o.get("set").getAsString() : null,
+						o.has("v") && o.get("v").getAsString().matches("[a-f0-9]{6,40}") ? o.get("v").getAsString() : null);
 					ITEMS.put(id, item);
 					list.add(item);
 				}
@@ -161,13 +166,48 @@ public final class CapeStore {
 				catalogRequested = false; // try again next time the page opens
 				return;
 			}
-			for (Item item : catalog) {
+			long begun = System.nanoTime();
+			List<Item> all = catalog;
+			int missing = 0;
+			boolean pack = false;
+			for (Item item : all) {
+				if (cached(item) == null) {
+					missing++;
+				}
+				pack |= item.version() != null; // a server that names versions also has everything in one file
+			}
+			if (pack && missing > 6) {
 				try {
-					download(item.id());
+					fetchPack();
 				} catch (Exception e) {
-					RoolClient.LOGGER.debug("Could not load {}: {}", item.id(), e.toString());
+					RoolClient.LOGGER.debug("Could not load the cosmetics in one go: {}", e.toString());
 				}
 			}
+			// What is still missing comes one by one, a few at a time.
+			java.util.Queue<Item> left = new java.util.concurrent.ConcurrentLinkedQueue<>(all);
+			Thread[] workers = new Thread[4];
+			for (int i = 0; i < workers.length; i++) {
+				workers[i] = new Thread(() -> {
+					for (Item item = left.poll(); item != null; item = left.poll()) {
+						try {
+							download(item.id());
+							Thread.sleep(5); // the textures are made by the game thread: not all in one frame
+						} catch (Exception e) {
+							RoolClient.LOGGER.debug("Could not load {}: {}", item.id(), e.toString());
+						}
+					}
+				}, "roolclient-cosmetics-" + i);
+				workers[i].setDaemon(true);
+				workers[i].start();
+			}
+			try {
+				for (Thread w : workers) {
+					w.join();
+				}
+			} catch (InterruptedException e) {
+				return;
+			}
+			RoolClient.LOGGER.info("Rool Client: {} cosmetics ready in {} ms, {} were not on the disk", all.size(), (System.nanoTime() - begun) / 1_000_000, missing);
 		}, "roolclient-cosmetics-list");
 		t.setDaemon(true);
 		t.start();
@@ -275,7 +315,14 @@ public final class CapeStore {
 
 	/** Called every client tick: refreshes who wears what when the player list changes, and now and then. */
 	public static void tick(Minecraft mc) {
-		if (HTTP == null || busy) {
+		if (HTTP == null) {
+			return;
+		}
+		if (!warmed && Compat.overlay(mc) == null && ++warmTicks > 40) {
+			warmed = true;
+			loadCatalog(); // so the page is ready before it is opened
+		}
+		if (busy) {
 			return;
 		}
 		if (cooldown > 0) {
@@ -383,74 +430,167 @@ public final class CapeStore {
 		}
 	}
 
+	/** What the server sends for one item: its picture and, for a model, its cubes as JSON. */
+	private record Raw(byte[] png, byte[] model) {}
+
+	/** Downloaded cosmetics stay here, so the next start does not wait for the network. */
+	private static final Path KEPT = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("roolclient").resolve("cosmetics");
+	private static final long DAY = 24 * 60 * 60_000L;
+
+	private static Path file(Item item, String ending) {
+		return KEPT.resolve(item.id() + "." + (item.version() == null ? "0" : item.version()) + ending);
+	}
+
+	/** The item from the disk, or null. An older server does not name versions: then a copy is good for a day. */
+	private static Raw cached(Item item) {
+		try {
+			Path png = file(item, ".png");
+			Path model = file(item, ".json");
+			if (!Files.isRegularFile(png) || item.model() && !Files.isRegularFile(model)) {
+				return null;
+			}
+			if (item.version() == null && System.currentTimeMillis() - Files.getLastModifiedTime(png).toMillis() > DAY) {
+				return null;
+			}
+			return new Raw(Files.readAllBytes(png), item.model() ? Files.readAllBytes(model) : null);
+		} catch (Exception e) {
+			return null;
+		}
+	}
+
+	private static void keep(Item item, Raw raw) {
+		try {
+			Files.createDirectories(KEPT);
+			// older versions of the same item are of no use any more
+			try (var old = Files.newDirectoryStream(KEPT, item.id() + ".*")) {
+				for (Path p : old) {
+					Files.deleteIfExists(p);
+				}
+			}
+			if (raw.model() != null) {
+				write(file(item, ".json"), raw.model());
+			}
+			write(file(item, ".png"), raw.png());
+		} catch (Exception e) {
+			RoolClient.LOGGER.debug("Could not keep {}: {}", item.id(), e.toString());
+		}
+	}
+
+	/** Written beside and then moved, so a game that is closed meanwhile leaves no half file. */
+	private static void write(Path to, byte[] data) throws java.io.IOException {
+		Path part = to.resolveSibling(to.getFileName() + ".part");
+		Files.write(part, data);
+		Files.move(part, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+	}
+
+	private static byte[] get(String path, int seconds, int most) throws Exception {
+		HttpRequest req = HttpRequest.newBuilder(URI.create(SERVER + path)).timeout(Duration.ofSeconds(seconds)).GET().build();
+		HttpResponse<byte[]> res = HTTP.send(req, HttpResponse.BodyHandlers.ofByteArray());
+		return res.statusCode() != 200 || res.body().length > most ? null : res.body();
+	}
+
+	/** Every item in one compressed answer. */
+	private static void fetchPack() throws Exception {
+		byte[] zipped = get("/v1/pack", 20, 8_000_000);
+		if (zipped == null) {
+			return;
+		}
+		byte[] plain;
+		try (var in = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(zipped))) {
+			plain = in.readNBytes(32_000_000);
+		}
+		JsonObject all = GSON.fromJson(new String(plain, java.nio.charset.StandardCharsets.UTF_8), JsonObject.class);
+		for (String id : all.keySet()) {
+			Item item = ITEMS.get(id);
+			JsonObject one = all.getAsJsonObject(id);
+			if (item == null || item.version() == null || !item.version().equals(one.get("v").getAsString()) || cached(item) != null) {
+				continue;
+			}
+			byte[] png = java.util.Base64.getDecoder().decode(one.get("png").getAsString());
+			byte[] model = one.has("model") ? GSON.toJson(one.get("model")).getBytes(java.nio.charset.StandardCharsets.UTF_8) : null;
+			if (png.length <= 400_000 && (model == null ? !item.model() : model.length <= 200_000)) {
+				keep(item, new Raw(png, model));
+			}
+		}
+	}
+
 	private static void download(String id) throws Exception {
 		if (TEXTURES.containsKey(id) || !LOADING.add(id)) {
 			return;
 		}
 		try {
-			Item item = ITEMS.get(id);
-			int frames = item == null ? 1 : item.frames();
-			if (item != null && item.model()) {
-				downloadModel(item);
-				return;
-			}
-			HttpRequest req = HttpRequest.newBuilder(URI.create(SERVER + "/v1/asset/" + id + ".png")).timeout(Duration.ofSeconds(10)).GET().build();
-			HttpResponse<byte[]> res = HTTP.send(req, HttpResponse.BodyHandlers.ofByteArray());
-			if (res.statusCode() != 200 || res.body().length > 400_000) {
-				return;
-			}
-			NativeImage strip = NativeImage.read(res.body());
-			if (strip.getWidth() != 64 || strip.getHeight() != 32 * frames) {
-				strip.close();
-				return;
-			}
-			PIXELS.put(id, Pixels.of(strip));
-			// Each frame becomes its own 64x32 texture, so the cape and the models can use them unchanged.
-			NativeImage[] images = new NativeImage[frames];
-			for (int f = 0; f < frames; f++) {
-				NativeImage frame = new NativeImage(64, 32, false);
-				for (int y = 0; y < 32; y++) {
-					for (int x = 0; x < 64; x++) {
-						frame.setPixel(x, y, strip.getPixel(x, y + 32 * f));
-					}
+			Item known = ITEMS.get(id);
+			Item item = known == null ? new Item(id, id, "cape", 1, 100, false, null, null) : known;
+			Raw raw = cached(item);
+			if (raw != null) {
+				try {
+					show(item, raw);
+					return;
+				} catch (Exception broken) {
+					RoolClient.LOGGER.debug("The kept copy of {} is broken: {}", id, broken.toString());
 				}
-				images[f] = frame;
 			}
-			strip.close();
-			// Textures must be created on the render thread.
-			Minecraft mc = Minecraft.getInstance();
-			mc.execute(() -> {
-				ClientAsset.Texture[] textures = new ClientAsset.Texture[images.length];
-				for (int f = 0; f < images.length; f++) {
-					Identifier tex = Identifier.fromNamespaceAndPath("roolclient", "cosmetic/" + id + "/" + f);
-					int n = f;
-					Compat.texture(tex, () -> "roolclient " + id + " " + n, images[f], false);
-					textures[f] = new ClientAsset.ResourceTexture(tex, tex);
-				}
-				TEXTURES.put(id, textures);
-			});
+			byte[] model = item.model() ? get("/v1/model/" + id + ".json", 10, 200_000) : null;
+			byte[] png = item.model() && model == null ? null : get("/v1/asset/" + id + ".png", 10, 400_000);
+			if (png == null) {
+				return;
+			}
+			raw = new Raw(png, model);
+			show(item, raw);
+			if (known != null) {
+				keep(item, raw);
+			}
 		} finally {
 			LOADING.remove(id);
 		}
 	}
 
+	private static void show(Item item, Raw raw) throws Exception {
+		if (item.model()) {
+			showModel(item, raw);
+			return;
+		}
+		String id = item.id();
+		int frames = item.frames();
+		NativeImage strip = NativeImage.read(raw.png());
+		if (strip.getWidth() != 64 || strip.getHeight() != 32 * frames) {
+			strip.close();
+			throw new IllegalStateException("a picture of the wrong size");
+		}
+		PIXELS.put(id, Pixels.of(strip));
+		// Each frame becomes its own 64x32 texture, so the cape and the models can use them unchanged.
+		NativeImage[] images = new NativeImage[frames];
+		for (int f = 0; f < frames; f++) {
+			NativeImage frame = new NativeImage(64, 32, false);
+			for (int y = 0; y < 32; y++) {
+				for (int x = 0; x < 64; x++) {
+					frame.setPixel(x, y, strip.getPixel(x, y + 32 * f));
+				}
+			}
+			images[f] = frame;
+		}
+		strip.close();
+		// Textures must be created on the render thread.
+		Minecraft mc = Minecraft.getInstance();
+		mc.execute(() -> {
+			ClientAsset.Texture[] textures = new ClientAsset.Texture[images.length];
+			for (int f = 0; f < images.length; f++) {
+				Identifier tex = Identifier.fromNamespaceAndPath("roolclient", "cosmetic/" + id + "/" + f);
+				int n = f;
+				Compat.texture(tex, () -> "roolclient " + id + " " + n, images[f], false);
+				textures[f] = new ClientAsset.ResourceTexture(tex, tex);
+			}
+			TEXTURES.put(id, textures);
+		});
+	}
+
 	/** A model made in Blockbench: its cubes as JSON, and its picture, which may be any size up to 128x128. */
-	private static void downloadModel(Item item) throws Exception {
-		HttpRequest modelReq = HttpRequest.newBuilder(URI.create(SERVER + "/v1/model/" + item.id() + ".json")).timeout(Duration.ofSeconds(10)).GET().build();
-		HttpResponse<String> modelRes = HTTP.send(modelReq, HttpResponse.BodyHandlers.ofString());
-		if (modelRes.statusCode() != 200 || modelRes.body().length() > 200_000) {
-			return;
-		}
-		JsonObject model = GSON.fromJson(modelRes.body(), JsonObject.class);
-		HttpRequest req = HttpRequest.newBuilder(URI.create(SERVER + "/v1/asset/" + item.id() + ".png")).timeout(Duration.ofSeconds(10)).GET().build();
-		HttpResponse<byte[]> res = HTTP.send(req, HttpResponse.BodyHandlers.ofByteArray());
-		if (res.statusCode() != 200 || res.body().length > 400_000) {
-			return;
-		}
-		NativeImage image = NativeImage.read(res.body());
-		if (image.getWidth() > 128 || image.getHeight() > 128) {
+	private static void showModel(Item item, Raw raw) throws Exception {
+		JsonObject model = GSON.fromJson(new String(raw.model(), java.nio.charset.StandardCharsets.UTF_8), JsonObject.class);
+		NativeImage image = NativeImage.read(raw.png());
+		if (model == null || image.getWidth() > 128 || image.getHeight() > 128) {
 			image.close();
-			return;
+			throw new IllegalStateException("not a model");
 		}
 		PIXELS.put(item.id(), Pixels.of(image));
 		Minecraft mc = Minecraft.getInstance();
@@ -458,7 +598,7 @@ public final class CapeStore {
 			Identifier tex = Identifier.fromNamespaceAndPath("roolclient", "cosmetic/" + item.id() + "/0");
 			Compat.texture(tex, () -> "roolclient " + item.id(), image, false);
 			CustomModels.put(item.id(), model);
-			RoolClient.LOGGER.info("Rool Client: loaded model {} from {} bounds {} ", item.id(), SERVER, java.util.Arrays.toString(CustomModels.bounds(item.id())));
+			RoolClient.LOGGER.debug("Loaded model {} bounds {}", item.id(), java.util.Arrays.toString(CustomModels.bounds(item.id())));
 			TEXTURES.put(item.id(), new ClientAsset.Texture[] {new ClientAsset.ResourceTexture(tex, tex)});
 		});
 	}

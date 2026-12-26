@@ -199,7 +199,9 @@ for (const c of ITEMS) {
   fs.writeFileSync(file, makeImage(c));
 }
 const itemType = new Map(ITEMS.map((c) => [c.id, c.type]));
-const builtIn = ITEMS.map(({ id, name, type, frames, frameMs }) => ({ id, name, type, ...(frames ? { frames, frameMs } : {}) }));
+/** Changes when the item does, so the game knows whether the copy it kept is still good. */
+const version = (...parts) => parts.reduce((h, p) => h.update(p), crypto.createHash('sha256')).digest('hex').slice(0, 12);
+const builtIn = ITEMS.map(({ id, name, type, frames, frameMs }) => ({ id, name, type, ...(frames ? { frames, frameMs } : {}), v: version(fs.readFileSync(path.join(ASSET_DIR, id + '.png'))) }));
 
 /* ------------------------------------------------ models made in Blockbench */
 
@@ -209,22 +211,27 @@ const MODEL_DIR = path.join(DATA_DIR, 'models');
 fs.mkdirSync(MODEL_DIR, { recursive: true });
 let modelItems = new Map(); // id -> {name, type, model}
 let modelStamp = '';
+let modelsChecked = 0;
+let pack = null; // everything in one compressed answer, made when first asked for
 let modelProblems = [];
 
 /** Reads data/models again when a file there changed, so a model can be dropped in while the server runs. */
 function refreshModels() {
+  if (Date.now() - modelsChecked < 1000) return; // many requests come at once: looking once a second is enough
+  modelsChecked = Date.now();
   let stamp = '';
   try {
     for (const f of fs.readdirSync(MODEL_DIR)) stamp += f + fs.statSync(path.join(MODEL_DIR, f)).mtimeMs + ';';
   } catch { /* no folder */ }
   if (stamp === modelStamp) return;
   modelStamp = stamp;
+  pack = null;
   const { items, problems } = scanModels(MODEL_DIR);
   for (const id of modelItems.keys()) itemType.delete(id);
   modelItems = new Map();
   for (const it of items) {
     fs.writeFileSync(path.join(ASSET_DIR, it.id + '.png'), it.png);
-    modelItems.set(it.id, { name: it.name, type: it.type, set: it.set, model: it.model });
+    modelItems.set(it.id, { name: it.name, type: it.type, set: it.set, model: it.model, v: version(it.png, JSON.stringify(it.model)) });
     itemType.set(it.id, it.type);
   }
   modelProblems = problems;
@@ -233,8 +240,18 @@ function refreshModels() {
 refreshModels();
 const fullCatalog = () => {
   refreshModels();
-  return [...builtIn, ...[...modelItems].map(([id, m]) => ({ id, name: m.name, type: m.type, ...(m.set ? { set: m.set } : {}), model: true }))];
+  return [...builtIn, ...[...modelItems].map(([id, m]) => ({ id, name: m.name, type: m.type, ...(m.set ? { set: m.set } : {}), model: true, v: m.v }))];
 };
+/** Every item's picture and model as gzipped JSON: one request instead of two for each of a hundred items. */
+function fullPack() {
+  const list = fullCatalog(); // looks for changed models first
+  if (!pack) {
+    const all = {};
+    for (const c of list) all[c.id] = { v: c.v, png: fs.readFileSync(path.join(ASSET_DIR, c.id + '.png')).toString('base64'), ...(c.model ? { model: modelItems.get(c.id).model } : {}) };
+    pack = zlib.gzipSync(JSON.stringify(all), { level: 9 });
+  }
+  return pack;
+}
 
 /* -------------------------------------------------------------- updates */
 
@@ -337,6 +354,8 @@ const server = http.createServer(async (req, res) => {
     const TAKEN = { error: 'This nickname belongs to another player', code: 'taken' };
 
     if (req.method === 'GET' && url.pathname === '/v1/catalog') return send(res, 200, fullCatalog());
+
+    if (req.method === 'GET' && url.pathname === '/v1/pack') return send(res, 200, fullPack(), 'application/gzip');
 
     const modelMatch = /^\/v1\/model\/([a-z0-9_-]+)\.json$/.exec(url.pathname);
     if (req.method === 'GET' && modelMatch) {

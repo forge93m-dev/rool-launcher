@@ -167,8 +167,11 @@ public final class MenuSkin {
 			case "gui.stats" -> "fps";
 			case "menu.options" -> "gear";
 			case "options.worldOptions.button" -> "globe";
-			case "menu.shareToLan" -> "ping";
-			case "menu.returnToMenu" -> "logout";
+			case "menu.shareToLan", "menu.multiplayerOptions.button" -> "ping";
+			case "menu.server_links" -> "globe";
+			case "menu.custom_options" -> "gear";
+			case "menu.quick_actions" -> "sparkles";
+			case "menu.returnToMenu", "menu.disconnect" -> "logout";
 			default -> null;
 		};
 	}
@@ -203,12 +206,27 @@ public final class MenuSkin {
 				RoolClient.LOGGER.info("Menu widget: {} key='{}' text='{}' active={}", w.getClass().getSimpleName(), key(w), w.getMessage().getString(), w.active);
 			}
 		}
+		if (!title && Boolean.getBoolean("roolclient.fakeserver")) {
+			// Developer check: the names these buttons have on a server.
+			for (AbstractWidget w : widgets) {
+				String on = switch (key(w)) {
+					case "menu.returnToMenu" -> "menu.disconnect";
+					case "menu.sendFeedback", "menu.feedback" -> "menu.server_links";
+					case "menu.reportBugs" -> "menu.somethingNew";
+					default -> null;
+				};
+				if (on != null) {
+					w.setMessage(net.minecraft.network.chat.Component.translatable(on));
+				}
+			}
+		}
 		// Which of the game's buttons go where. Rows are laid out top to bottom.
 		String[][] rows = title
 			? new String[][] {{"menu.singleplayer"}, {"menu.multiplayer"}, {"menu.online"}, {"modmenu", "rool"}, {"menu.options", "menu.quit"}}
-			: new String[][] {{"menu.returnToGame"}, {"gui.advancements", "gui.stats"}, {"rool"}, {"menu.options", "options.worldOptions.button", "menu.shareToLan"}, {"menu.returnToMenu"}};
+			: new String[][] {{"menu.returnToGame"}, {"gui.advancements", "gui.stats"}, {"rool"}, {"menu.options", "options.worldOptions.button", "menu.shareToLan", "menu.multiplayerOptions.button"},
+				{"menu.server_links", "menu.custom_options", "menu.quick_actions"}, {"menu.returnToMenu", "menu.disconnect"}}; // on a server the way out is called "disconnect"
 		String[] dockKeys = title ? new String[] {"options.language", "options.accessibility"} : new String[] {"gui.friends.open"};
-		String[] dropKeys = title ? new String[] {"gui.friends.open"} : new String[] {"menu.sendFeedback", "menu.reportBugs", "menu.playerReporting", "menu.game"};
+		String[] dropKeys = title ? new String[] {"gui.friends.open"} : new String[] {"menu.sendFeedback", "menu.reportBugs", "menu.feedback", "menu.playerReporting", "menu.game"};
 
 		List<List<Btn>> layout = new ArrayList<>();
 		List<Btn> dock = new ArrayList<>();
@@ -276,6 +294,18 @@ public final class MenuSkin {
 			}
 		}
 		List<Btn> extras = new ArrayList<>();
+		if (!title && !layout.isEmpty()) {
+			// A button of the game we do not know, or a wide one of another mod: a row of its own above the way out, never under our buttons.
+			for (AbstractWidget w : widgets) {
+				String k = key(w);
+				if (Compat.visible(w) && w instanceof AbstractButton b && (k.startsWith("menu.") || w.getWidth() > 120)) {
+					Compat.hide(w);
+					Btn nb = new Btn(w, e -> b.onPress(e), label(w), false);
+					nb.icon = "puzzle";
+					layout.add(layout.size() - 1, new ArrayList<>(List.of(nb)));
+				}
+			}
+		}
 		if (!title) {
 			moveStrangers(widgets, screen.width, screen.height);
 		}
@@ -522,7 +552,7 @@ public final class MenuSkin {
 		Ui.text(g, font, "CLIENT", lx + logoSize + 8, Math.round(logoY + 15 + (1 - he) * -6), fade(accent, he), true, false);
 
 		// Main column
-		int colW = Math.max(150, Math.min(210, (int) (w * 0.30)));
+		int colW = Math.min(210, w - 40);
 		int colX = (w - colW) / 2;
 		int top = logoY + logoSize + logoGap;
 		int y = top;
@@ -812,7 +842,7 @@ public final class MenuSkin {
 		Ui.logo(g, w / 2 - logoSize / 2, top + slide, logoSize, fade(0xFFFFFFFF, he));
 		String head = "Game menu";
 		Ui.text(g, font, head, w / 2 - Ui.widthBold(font, head) / 2, top + logoSize + 8 + slide, fade(0xFFFFFFFF, he), true, false);
-		int colW = Math.max(150, Math.min(210, (int) (w * 0.30)));
+		int colW = Math.min(210, w - 40);
 		int y = top + headH + 14;
 		boolean first = true;
 		for (List<Btn> row : layout) {

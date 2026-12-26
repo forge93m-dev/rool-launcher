@@ -679,7 +679,7 @@ public class RoolClient implements ClientModInitializer {
 		if (capeTicks == 100) {
 			mc.setScreenAndShow(new net.minecraft.client.gui.screens.PauseScreen(true));
 		}
-		if (capeTicks == 108) {
+		if (capeTicks == 118) { // the buttons have come in by now
 			Compat.shot(mc);
 		}
 		if (capeTicks == 120) {
