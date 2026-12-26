@@ -2083,6 +2083,14 @@ public class RoolMenuScreen extends Screen {
 		return new int[] {Math.round(a.x), Math.round(a.y), Math.round(b.x), Math.round(b.y)};
 	}
 
+	/** For boxes from onScreen(): they already hold the menu's scaling, so nothing may scale them again. Ends with popMatrix(). */
+	private static void plainPose(GuiGraphicsExtractor g) {
+		g.pose().pushMatrix();
+		if (!Compat.SKIN_FOLLOWS_POSE) {
+			g.pose().identity();
+		}
+	}
+
 	private void drawCosmetics(GuiGraphicsExtractor g, int px, int py, int pw, int ph, int mx, int my, float dt) {
 		int cx = px + SIDEBAR + 14;
 		int cw = pw - SIDEBAR - 28;
@@ -2176,7 +2184,9 @@ public class RoolMenuScreen extends Screen {
 			var tex = CapeStore.textureFor(id);
 			if (tex != null && models) {
 				int[] r = onScreen(g, x + 6, yy + 4, x + tileW - 6, yy + tileH - 28);
+				plainPose(g);
 				CosmeticPreview.item(g, cosmeticSlot, id, tex.texturePath(), r[0], r[1], r[2], r[3], modelScale());
+				g.pose().popMatrix();
 			}
 			String label = fit(item.name(), tileW - 10);
 			bold(g, label, x + tileW / 2 - Ui.widthBold(this.font, label) / 2, yy + tileH - 24, 0xFFFFFFFF);
@@ -2202,9 +2212,13 @@ public class RoolMenuScreen extends Screen {
 		int areaEnd = bottom - 60;
 		int figureH = Math.min(areaEnd - areaTop, Math.round((lw - 20) * 1.5f));
 		int figureY = areaTop + (areaEnd - areaTop - figureH) / 2;
-		if (models && figureH > 20) {
+		if (models && figureH > 20 && !Compat.MODELS_IN_MENUS) {
+			profileFigure(g, cx + lw / 2, figureY + figureH / 2, Math.max(1, figureH / 40));
+		} else if (models && figureH > 20) {
 			int[] r = onScreen(g, cx + 10, figureY, cx + lw - 10, figureY + figureH);
+			plainPose(g);
 			CosmeticPreview.outfit(g, r[0], r[1], r[2], r[3], cosmeticSlot, hovered != null ? hovered : mine, modelScale());
+			g.pose().popMatrix();
 		}
 		String wearing = hoveredName;
 		if (wearing == null) {
@@ -2249,7 +2263,9 @@ public class RoolMenuScreen extends Screen {
 		if (figureH > 30) {
 			if (Compat.MODELS_IN_MENUS) {
 				int[] r = onScreen(g, cx + 6, figureY, cx + lw - 6, figureY + figureH);
+				plainPose(g);
 				CosmeticPreview.outfit(g, r[0], r[1], r[2], r[3], null, null, modelScale());
+				g.pose().popMatrix();
 			} else {
 				profileFigure(g, cx + lw / 2, figureY + figureH / 2, Math.max(1, figureH / 36));
 			}

@@ -165,6 +165,11 @@ public final class CosmeticPreview {
 	}
 
 	public static void item(GuiGraphicsExtractor g, String type, String id, Identifier texture, int x0, int y0, int x1, int y1, float menuScale) {
+		if (!Compat.MODELS_IN_MENUS && "cape".equals(type)) { // no 3D models here: the outer side of the cape, flat
+			int s = Math.max(1, Math.min((x1 - x0) / 10, (y1 - y0) / 16));
+			Compat.blit(g, texture, (x0 + x1) / 2 - 5 * s, (y0 + y1) / 2 - 8 * s, 1f, 1f, 10 * s, 16 * s, 10, 16, 64, 32, 0xFFFFFFFF);
+			return;
+		}
 		if (CustomModels.has(id)) {
 			ensure();
 			float[] b = CustomModels.bounds(id);
