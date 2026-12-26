@@ -24,11 +24,16 @@ import java.util.Map;
  * A PNG dropped on this screen is added. Everything fades and slides in.
  */
 public final class WardrobeScreen extends Screen {
-	private static final int CARD = 0xB0141720;
-	private static final int CARD_HOVER = 0xC01B2029;
-	private static final int BORDER = 0x33FFFFFF;
-	private static final int TEXT = 0xFFEEF1F6;
-	private static final int MUTED = 0xFF8B93A3;
+	// the same glass, white pills and soft corners as the launcher
+	private static final int GLASS = 0x940E121E;
+	private static final int EDGE = 0x2EFFFFFF;
+	private static final int CARD = 0x80060812;
+	private static final int CARD_HOVER = 0x99202842;
+	private static final int PILL = 0x1FFFFFFF;
+	private static final int PILL_HOVER = 0x38FFFFFF;
+	private static final int TEXT = 0xFFFFFFFF;
+	private static final int MUTED = 0xFFB9C0D0;
+	private static final int INK = 0xFF191536;
 
 	private final Screen parent;
 	private final List<float[]> hits = new ArrayList<>();
@@ -53,6 +58,9 @@ public final class WardrobeScreen extends Screen {
 	private int gridH;
 	private int cols = 3;
 	private boolean previewDrag;
+	private int nameX;
+	private int nameY;
+	private int nameW;
 
 	public WardrobeScreen(Screen parent) {
 		super(Component.literal("Wardrobe"));
@@ -148,70 +156,96 @@ public final class WardrobeScreen extends Screen {
 		int vh = Math.round(this.height / n);
 		int mx = Math.round(rawMx / n);
 		int my = Math.round(rawMy / n);
-		int pw = Math.min(520, vw - 16);
-		int ph = Math.min(330, vh - 16);
+		int pw = Math.min(600, vw - 24);
+		int ph = Math.min(360, vh - 16);
 		int px = (vw - pw) / 2;
 		int py = (vh - ph) / 2;
 
+		g.fill(0, 0, this.width, this.height, c(0x59060812));
 		g.pose().pushMatrix();
 		g.pose().scale(n, n);
 		g.pose().translate(vw / 2f, vh / 2f);
-		float k = 0.94f + 0.06f * e;
+		float k = 0.95f + 0.05f * e;
 		g.pose().scale(k, k);
 		g.pose().translate(-vw / 2f, -vh / 2f);
 		Ui.scaleOverride = 2;
 		try {
-			Ui.shadow(g, px, py, pw, ph, 8, 8, (int) (70 * e));
-			box(g, px, py, pw, ph, 8, 0x40FFFFFF);
-			box(g, px + 1, py + 1, pw - 2, ph - 2, 7, 0xF2101319);
-			txt(g, "Wardrobe", px + 16, py + 14, TEXT, true);
-			txt(g, "Your name and your skin", px + 16, py + 26, MUTED, false);
-			txt(g, "x", px + pw - 18, py + 12, MUTED, false);
-			hit(px + pw - 24, py + 8, 18, 18, this::onClose);
+			txt(g, "Wardrobe", px + 4, py + 2, TEXT, true);
+			txt(g, "Your name and your skin", px + 4, py + 15, MUTED, false);
+			drawButton(g, px + pw - 22, py + 2, 22, 22, "x", true, false, mx, my, dt, this::onClose);
 
-			// left: the model
-			int mxL = px + 16;
-			int myT = py + 46;
-			box(g, mxL, myT, 130, ph - 92, 6, BORDER);
-			box(g, mxL + 1, myT + 1, 128, ph - 94, 5, 0x66090B10);
-			if (e > 0.85f) {
-				preview.setPosition(mxL + 10, myT + 6);
-				preview.setSize(110, ph - 106);
-				preview.extractRenderState(g, mx, my, partialTick);
-			}
-			String turn = "Drag to turn";
-			txt(g, turn, mxL + 65 - Ui.width(this.font, turn) / 2, myT + ph - 90, MUTED, false);
+			int top = py + 32;
+			int bottom = py + ph - 32;
+			int lw = 170;
+			glass(g, px, top, lw, bottom - top);
+			int rxp = px + lw + 10;
+			int rwp = pw - lw - 10;
+			glass(g, rxp, top, rwp, bottom - top);
 
-			// right: name
-			int rx = px + 164;
-			int rw = pw - 164 - 16;
-			txt(g, "Name", rx, py + 46, MUTED, false);
-			nameBox.setPosition(rx, py + 58);
-			nameBox.setWidth(rw - 70);
+			// left: the model, the name and the arms
+			int mh = bottom - top - 70;
 			if (e > 0.85f) {
-				nameBox.extractRenderState(g, mx, my, partialTick);
+				// the figure is placed in the game's own coordinates: its 3D picture does not follow the menu's scaling
+				org.joml.Vector2f a = g.pose().transformPosition(px + (lw - 110) / 2f, top + 6, new org.joml.Vector2f());
+				org.joml.Vector2f b = g.pose().transformPosition(px + (lw + 110) / 2f, top + 6 + mh, new org.joml.Vector2f());
+				preview.setPosition(Math.round(a.x), Math.round(a.y));
+				preview.setSize(Math.round(b.x - a.x), Math.round(b.y - a.y));
+				g.pose().pushMatrix();
+				g.pose().identity();
+				preview.extractRenderState(g, rawMx, rawMy, partialTick);
+				g.pose().popMatrix();
 			}
+
+			int ny = bottom - 58;
 			boolean valid = Identity.valid(nameBox.getValue());
 			boolean changed = !nameBox.getValue().equals(this.minecraft.getUser().getName());
-			drawButton(g, rx + rw - 62, py + 58, 62, 18, "Save", valid && changed, valid && changed, mx, my, dt, () -> {
+			nameX = px + 10;
+			nameY = ny;
+			nameW = lw - 20 - 48;
+			box(g, nameX, nameY, nameW, 20, 10, CARD);
+			Ui.fixedRing(g, nameX, nameY, nameW, 20, 10, 1f, c(!valid ? 0xFFE0707A : nameBox.isFocused() ? 0xCCFFFFFF : EDGE));
+			// the typed name, drawn in the menus' own smooth font (the box itself is never drawn: its font is the blocky one)
+			String typed = nameBox.getValue();
+			int tx = nameX + 9;
+			txt(g, typed, tx, nameY + 6, TEXT, false);
+			if (nameBox.isFocused() && System.currentTimeMillis() / 500 % 2 == 0) {
+				int caret = Math.max(0, Math.min(typed.length(), nameBox.getCursorPosition()));
+				box(g, tx + Ui.width(this.font, typed.substring(0, caret)), nameY + 5, 1, 10, 0, TEXT);
+			}
+			drawButton(g, px + lw - 10 - 44, ny, 44, 20, "Save", valid && changed, valid && changed, mx, my, dt, () -> {
 				if (Identity.rename(nameBox.getValue())) {
 					say("Name changed to " + nameBox.getValue() + ".");
 				}
 			});
-			if (!valid) {
-				txt(g, "3-16 letters, numbers or underscores", rx, py + 80, 0xFFE0707A, false);
+			// the arms: one pill with three choices
+			int ay = bottom - 30;
+			int sw = (lw - 20 - 4) / 3;
+			box(g, px + 10, ay, lw - 20, 20, 10, CARD);
+			int ax = px + 12;
+			// one white pill that slides to the chosen arms
+			int chosen = LocalSkin.arms().equals("classic") ? 1 : LocalSkin.arms().equals("slim") ? 2 : 0;
+			float slide = anim("armpill", chosen, dt);
+			box(g, ax + slide * sw, ay + 2, sw, 16, 8, 0xFFFFFFFF);
+			for (String[] a : new String[][] {{"auto", "Auto"}, {"classic", "Classic"}, {"slim", "Slim"}}) {
+				boolean on = LocalSkin.arms().equals(a[0]);
+				float t = anim("arm" + a[0], on ? 1f : 0f, dt);
+				txt(g, a[1], ax + sw / 2 - Ui.widthBold(this.font, a[1]) / 2, ay + 6, mix(MUTED, INK, t), true);
+				final String value = a[0];
+				hit(ax, ay + 2, sw, 16, () -> LocalSkin.setArms(value));
+				ax += sw;
 			}
 
-			// right: the skins, as in the launcher's Skins page
-			txt(g, "Skins", rx, py + 94, MUTED, false);
-			gridX = rx;
-			gridY = py + 106;
-			gridW = rw;
-			gridH = ph - 106 - 48;
+			// right: the skins, as in the launcher
+			txt(g, "Skins", rxp + 14, top + 12, TEXT, true);
+			drawButton(g, rxp + rwp - 70, top + 7, 60, 18, "Folder", true, false, mx, my, dt, LocalSkin::openFolder);
+			gridX = rxp + 12;
+			gridY = top + 34;
+			gridW = rwp - 24;
+			gridH = bottom - gridY - 8;
 			int gap = 8;
-			cols = 4;
+			cols = Math.max(3, Math.min(4, (gridW + gap) / 84));
 			int cw = (gridW - gap * (cols - 1)) / cols;
-			int ch = 98;
+			int ch = 100;
 			int count = skins.size() + 1; // the first card is Default
 			int rows = (count + cols - 1) / cols;
 			int visibleRows = Math.max(1, (gridH + gap) / (ch + gap));
@@ -230,16 +264,12 @@ public final class WardrobeScreen extends Screen {
 				int y = gridY + Math.round(rowPos * (ch + gap)) + Math.round((1 - appear) * 10);
 				boolean on = none ? current == null || LocalSkin.isBuiltIn(current) : entry.file().toAbsolutePath().toString().equals(current);
 				boolean hover = !closing && in(mx, my, x, y, cw, ch) && in(mx, my, gridX, gridY, gridW, gridH);
-				float t = anim("c" + i, on ? 1f : (hover ? 0.5f : 0f), dt);
 				float lift = anim("l" + i, hover ? 1f : 0f, dt);
-				int yy = y - Math.round(lift * 2);
+				int yy = y - Math.round(lift * 2) + Math.round(Fx.press(x, y, cw, ch) * 3);
 				float saved = fade;
 				fade = saved * appear;
-				if (on) {
-					box(g, x - 1, yy - 1, cw + 2, ch + 2, 7, (Theme.accent() & 0xFFFFFF) | 0x40000000);
-				}
-				box(g, x, yy, cw, ch, 6, mix(BORDER, Theme.accent(), t));
-				box(g, x + 1, yy + 1, cw - 2, ch - 2, 5, mix(CARD, CARD_HOVER, t));
+				box(g, x, yy, cw, ch, 10, mix(CARD, CARD_HOVER, Math.max(lift, on ? 1f : 0f)));
+				Ui.fixedRing(g, x, yy, cw, ch, 10, on ? 1.5f : 1f, c(on ? 0xFFFFFFFF : mix(0x14FFFFFF, 0x66FFFFFF, lift)));
 				Identifier tex = none ? defaultTexture() : skinTexture(entry);
 				if (tex != null) {
 					figure(g, tex, x + cw / 2 - 16, yy + 8, 2);
@@ -248,7 +278,7 @@ public final class WardrobeScreen extends Screen {
 				while (label.length() > 2 && Ui.widthBold(this.font, label) > cw - 10) {
 					label = label.substring(0, label.length() - 1);
 				}
-				txt(g, label, x + cw / 2 - Ui.widthBold(this.font, label) / 2, yy + ch - 24, on ? TEXT : 0xFFC9CFDA, true);
+				txt(g, label, x + cw / 2 - Ui.widthBold(this.font, label) / 2, yy + ch - 24, TEXT, true);
 				String sub = on ? "Wearing" : none ? "Random" : "Wear";
 				txt(g, sub, x + cw / 2 - Ui.width(this.font, sub) / 2, yy + ch - 12, on ? Theme.accent() : MUTED, false);
 				fade = saved;
@@ -271,35 +301,30 @@ public final class WardrobeScreen extends Screen {
 			}
 			g.disableScissor();
 			if (rows > visibleRows) {
-				int trackH = gridH;
-				int barH = Math.max(14, trackH * visibleRows / rows);
-				int barY = gridY + (int) ((trackH - barH) * scrollShown / Math.max(1, rows - visibleRows));
-				box(g, gridX + gridW + 4, barY, 3, barH, 1.5f, 0xFF3A404C);
+				int barH = Math.max(14, gridH * visibleRows / rows);
+				int barY = gridY + (int) ((gridH - barH) * scrollShown / Math.max(1, rows - visibleRows));
+				box(g, gridX + gridW + 4, barY, 3, barH, 1.5f, 0x66FFFFFF);
 			}
 
-			// bottom row
-			int by = py + ph - 34;
-			txt(g, "Arms", rx, by + 5, MUTED, false);
-			int ax = rx + 30;
-			for (String[] a : new String[][] {{"auto", "Auto"}, {"classic", "Classic"}, {"slim", "Slim"}}) {
-				boolean on = LocalSkin.arms().equals(a[0]);
-				int w = Ui.width(this.font, a[1]) + 14;
-				float t = anim("arm" + a[0], on ? 1f : 0f, dt);
-				box(g, ax, by + 1, w, 16, 8, mix(0xFF14171D, Theme.accent(), t));
-				txt(g, a[1], ax + 7, by + 5, mix(MUTED, 0xFF06140C, t), false);
-				final String value = a[0];
-				hit(ax, by + 1, w, 16, () -> LocalSkin.setArms(value));
-				ax += w + 4;
-			}
-			drawButton(g, rx + rw - 120, by, 52, 18, "Folder", true, false, mx, my, dt, LocalSkin::openFolder);
-			drawButton(g, rx + rw - 62, by, 62, 18, "Done", true, true, mx, my, dt, this::onClose);
+			// bottom: what happened on the left, Done in the middle
 			boolean noting = System.currentTimeMillis() < noteUntil;
-			txt(g, noting ? note : "Drop a skin PNG on this window to add it.", px + 16, py + ph - 14, noting ? Theme.accent() : MUTED, false);
+			String foot = !valid ? "3-16 letters, numbers or _" : noting ? note : "Drop a skin PNG here to add it.";
+			int dw = 120;
+			drawButton(g, px + pw / 2 - dw / 2, py + ph - 24, dw, 24, "Done", true, true, mx, my, dt, this::onClose);
+			Fx.ring(g);
+			if (Ui.width(this.font, foot) < pw / 2 - dw / 2 - 8) {
+				txt(g, foot, px + 4, py + ph - 16, !valid ? 0xFFE0707A : noting ? Theme.accent() : MUTED, false);
+			}
 		} finally {
 			fade = 1f;
 			Ui.scaleOverride = 0;
 			g.pose().popMatrix();
 		}
+	}
+
+	private void glass(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+		box(g, x, y, w, h, 14, GLASS);
+		Ui.fixedRing(g, x, y, w, h, 14, 1f, c(EDGE));
 	}
 
 	/** The texture used for the Default card: the game's own skin, before any choice. */
@@ -334,18 +359,23 @@ public final class WardrobeScreen extends Screen {
 		Compat.blit(g, tex, x, y, (float) u, (float) v, w * s, h * s, w, h, 64, 64, color);
 	}
 
+	/** A pill: white for the main action, glass for the rest. */
 	private void drawButton(GuiGraphicsExtractor g, int x, int y, int w, int h, String label, boolean enabled, boolean primary, int mx, int my, float dt, Runnable action) {
 		float t = anim("b:" + label, enabled && !closing && in(mx, my, x, y, w, h) ? 1f : 0f, dt);
-		if (primary && enabled) {
-			box(g, x, y, w, h, 5, mix(Theme.dim(0.78f), Theme.accent(), t));
-			txt(g, label, x + w / 2 - Ui.widthBold(this.font, label) / 2, y + 5, 0xFFFFFFFF, true);
-		} else {
-			box(g, x, y, w, h, 5, mix(BORDER, Theme.accent(), t * 0.7f));
-			box(g, x + 1, y + 1, w - 2, h - 2, 4, mix(CARD, CARD_HOVER, t));
-			txt(g, label, x + w / 2 - Ui.width(this.font, label) / 2, y + 5, enabled ? mix(MUTED, TEXT, t) : 0xFF4B5160, false);
+		int yy = y - Math.round(t);
+		boolean white = primary && enabled;
+		int d = Math.round(Fx.press(x, y, w, h) * 2);
+		x += d;
+		yy += d;
+		w -= d * 2;
+		h -= d * 2;
+		box(g, x, yy, w, h, h / 2f, white ? mix(0xFFFFFFFF, 0xFFDDE2F0, t) : mix(PILL, PILL_HOVER, t));
+		if (!white) {
+			Ui.fixedRing(g, x, yy, w, h, h / 2f, 1f, c(EDGE));
 		}
+		txt(g, label, x + w / 2 - Ui.widthBold(this.font, label) / 2, yy + (h - 9) / 2 + 1, white ? INK : enabled ? TEXT : 0xFF6B7286, true);
 		if (enabled) {
-			hit(x, y, w, h, action);
+			hit(x - d, y, w + d * 2, h + d * 2, action);
 		}
 	}
 
@@ -363,6 +393,7 @@ public final class WardrobeScreen extends Screen {
 		}
 		MouseButtonEvent v = virt(event);
 		if (v.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+			Fx.click(v.x(), v.y());
 			for (int i = hits.size() - 1; i >= 0; i--) {
 				float[] h = hits.get(i);
 				if (in(v.x(), v.y(), (int) h[0], (int) h[1], (int) h[2], (int) h[3])) {
@@ -371,13 +402,14 @@ public final class WardrobeScreen extends Screen {
 					return true;
 				}
 			}
-			if (nameBox.isMouseOver(v.x(), v.y())) {
+			if (in(v.x(), v.y(), nameX, nameY, nameW, 20)) {
 				nameBox.setFocused(true);
-				return nameBox.mouseClicked(v, doubleClick);
+				nameBox.mouseClicked(v, doubleClick);
+				return true;
 			}
-			if (preview != null && preview.isMouseOver(v.x(), v.y())) {
+			if (preview != null && preview.isMouseOver(event.x(), event.y())) {
 				previewDrag = true;
-				return preview.mouseClicked(v, doubleClick);
+				return preview.mouseClicked(event, doubleClick);
 			}
 			nameBox.setFocused(false);
 		}
@@ -387,8 +419,7 @@ public final class WardrobeScreen extends Screen {
 	@Override
 	public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
 		if (previewDrag) {
-			float n = norm();
-			return preview.mouseDragged(virt(event), dragX / n, dragY / n);
+			return preview.mouseDragged(event, dragX, dragY);
 		}
 		return super.mouseDragged(event, dragX, dragY);
 	}
@@ -397,7 +428,7 @@ public final class WardrobeScreen extends Screen {
 	public boolean mouseReleased(MouseButtonEvent event) {
 		if (previewDrag) {
 			previewDrag = false;
-			return preview.mouseReleased(virt(event));
+			return preview.mouseReleased(event);
 		}
 		return super.mouseReleased(event);
 	}

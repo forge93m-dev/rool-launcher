@@ -20,6 +20,7 @@ public final class Movement {
 		while (RoolClient.sneakKey.consumeClick()) {
 			if (c.toggleSneak && mc.player != null) {
 				sneakLatched = !sneakLatched;
+				PlayStats.used("Toggle Sneak");
 				mc.player.sendOverlayMessage(Component.literal("Toggle sneak: " + (sneakLatched ? "ON" : "OFF")));
 			}
 		}

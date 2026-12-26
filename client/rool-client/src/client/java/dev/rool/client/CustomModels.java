@@ -95,6 +95,14 @@ public final class CustomModels {
 
 	/** A fresh set of parts for the model. Every caller gets its own, since a part keeps its pose. */
 	public static ModelPart build(String id) {
+		return build(id, n -> true);
+	}
+
+	/**
+	 * The model with only the chosen cubes (by their number) showing; the others are left empty, so the joints and what
+	 * moves them stay the same. A menu uses this to draw what is behind the player apart from what is in front.
+	 */
+	public static ModelPart build(String id, java.util.function.IntPredicate shown) {
 		JsonObject o = RAW.get(id);
 		if (o == null) {
 			return null;
@@ -104,9 +112,46 @@ public final class CustomModels {
 		Map<String, ModelPart> children = new java.util.LinkedHashMap<>();
 		// cubes that move (groups named bob or spin) are put into a part of their own, which is then moved every frame
 		Map<String, Map<String, ModelPart>> moving = new java.util.LinkedHashMap<>();
+		// wings (groups named flap, and flaptip inside them) by side; the first cube of such a group is pivoted on its hinge
+		Map<Boolean, Wing> wings = new java.util.LinkedHashMap<>();
+		// the joints of an animal (see LivingParts)
+		LivingParts living = new LivingParts();
+		Pet pet = null;
 		int n = 0;
 		for (JsonElement e : o.getAsJsonArray("cubes")) {
 			JsonObject c = e.getAsJsonObject();
+			String bone = Pet.bone(c);
+			if (bone != null) {
+				float[] origin = arr(c.getAsJsonArray("origin"));
+				if (pet == null) {
+					pet = Pet.of(bone);
+				}
+				pet.add(bone, new float[] {-origin[0], -origin[1], origin[2]}, "c" + n, shown.test(n) ? cube(c, texW, texH) : empty());
+				n++;
+				continue;
+			}
+			String joint = LivingParts.joint(c);
+			if (joint != null) {
+				float[] origin = arr(c.getAsJsonArray("origin"));
+				living.add(joint, new float[] {-origin[0], -origin[1], origin[2]}, "c" + n, shown.test(n) ? cube(c, texW, texH) : empty());
+				n++;
+				continue;
+			}
+			if (c.has("anim") && c.get("anim").toString().contains("\"flap")) {
+				float[] origin = arr(c.getAsJsonArray("origin"));
+				float[] hinge = {-origin[0], -origin[1], origin[2]};
+				float middle = -(arr(c.getAsJsonArray("from"))[0] + arr(c.getAsJsonArray("to"))[0]) / 2f;
+				Wing wing = wings.computeIfAbsent(middle > 0f, k -> new Wing());
+				boolean tip = c.get("anim").toString().contains("\"flaptip\"");
+				if (tip && wing.tipHinge == null) {
+					wing.tipHinge = hinge;
+				} else if (!tip && wing.hinge == null) {
+					wing.hinge = hinge;
+				}
+				(tip ? wing.tip : wing.inner).put("c" + n, shown.test(n) ? cube(c, texW, texH) : empty());
+				n++;
+				continue;
+			}
 			String key = "";
 			if (c.has("anim") && c.get("anim").isJsonArray()) {
 				StringBuilder sb = new StringBuilder();
@@ -117,7 +162,7 @@ public final class CustomModels {
 				}
 				key = sb.toString();
 			}
-			ModelPart part = cube(c, texW, texH);
+			ModelPart part = shown.test(n) ? cube(c, texW, texH) : empty();
 			if (key.isEmpty()) {
 				children.put("c" + n, part);
 			} else {
@@ -129,37 +174,423 @@ public final class CustomModels {
 		for (Map.Entry<String, Map<String, ModelPart>> m : moving.entrySet()) {
 			ModelPart holder = new ModelPart(List.of(), m.getValue());
 			children.put("move_" + m.getKey(), holder);
-			movers.add(new Mover(holder, m.getKey().contains("bob"), m.getKey().contains("spin")));
+			movers.add(new Mover(holder, m.getKey()));
+		}
+		for (Map.Entry<Boolean, Wing> w : wings.entrySet()) {
+			Wing wing = w.getValue();
+			float side = w.getKey() ? 1f : -1f;
+			float[] hinge = wing.hinge != null ? wing.hinge : new float[] {0f, 0f, 0f};
+			Map<String, ModelPart> inner = new java.util.LinkedHashMap<>(wing.inner);
+			ModelPart tip = null;
+			if (wing.tipHinge != null) {
+				tip = hinged(wing.tipHinge, wing.tip);
+				inner.put("tip", tip);
+			}
+			ModelPart whole = hinged(hinge, inner);
+			children.put("wing" + (w.getKey() ? "A" : "B"), whole);
+			movers.add(new Mover(pivotOf(whole), tip == null ? null : pivotOf(tip), side));
+		}
+		List<java.util.function.Consumer<Float>> alive = living.build(children);
+		if (pet != null) {
+			pet.build(children, alive);
 		}
 		ModelPart root = new ModelPart(List.of(), children);
+		if (!alive.isEmpty()) {
+			ALIVE.put(root, alive);
+		}
 		if (!movers.isEmpty()) {
 			MOVERS.put(root, movers);
 		}
 		return root;
 	}
 
-	private record Mover(ModelPart part, boolean bob, boolean spin) {}
+	private static final class Wing {
+		float[] hinge;
+		float[] tipHinge;
+		final Map<String, ModelPart> inner = new java.util.LinkedHashMap<>();
+		final Map<String, ModelPart> tip = new java.util.LinkedHashMap<>();
+	}
+
+	/** Parts that turn around a point other than the model's origin: moved to the point, turned there, moved back. */
+	static ModelPart hinged(float[] at, Map<String, ModelPart> parts) {
+		ModelPart back = new ModelPart(List.of(), parts);
+		back.setInitialPose(net.minecraft.client.model.geom.PartPose.offset(-at[0], -at[1], -at[2]));
+		back.resetPose();
+		ModelPart pivot = new ModelPart(List.of(), Map.of("back", back));
+		pivot.setInitialPose(net.minecraft.client.model.geom.PartPose.offset(at[0], at[1], at[2]));
+		pivot.resetPose();
+		ModelPart outer = new ModelPart(List.of(), Map.of("pivot", pivot));
+		return outer;
+	}
+
+	static ModelPart pivotOf(ModelPart hinged) {
+		return hinged.getChild("pivot");
+	}
+
+	private record Mover(ModelPart part, String words, ModelPart tip, float side) {
+		Mover(ModelPart part, String words) {
+			this(part, words, null, 0f);
+		}
+
+		Mover(ModelPart wing, ModelPart tip, float side) {
+			this(wing, "", tip, side);
+		}
+	}
+
+	/** How fast a group named spin turns, in radians a second. */
+	public static final float SPIN = 0.9f;
+
+	/** Seconds a whole wingbeat takes, and the part of it spent pushing down (quicker than lifting back up). */
+	private static final float BEAT = 1.5f;
+	private static final float DOWN = 0.4f;
+
+	/** 1 with the wing at the top of its beat, -1 at the bottom. */
+	private static float stroke(float phase) {
+		float p = phase - (float) Math.floor(phase);
+		return p < DOWN ? (float) Math.cos(Math.PI * p / DOWN) : (float) -Math.cos(Math.PI * (p - DOWN) / (1f - DOWN));
+	}
+
+	private static float radians(float degrees) {
+		return degrees * ((float) Math.PI / 180f);
+	}
 
 	private static final Map<ModelPart, List<Mover>> MOVERS = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
+	/**
+	 * While a cat is drawn that its player has taken off the head, else null: how far the front legs, the hind legs, the head
+	 * and the tail are from lying, how much it purrs and paddles, the swing along its belly and sideways, how far it is
+	 * pressed together, and how far the tail is held to the side.
+	 */
+	static float[] feel;
+
+	private static final Map<ModelPart, List<java.util.function.Consumer<Float>>> ALIVE = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
+	/**
+	 * What makes an animal model look alive: the body breathes (group breathe), the head glances about (look) while
+	 * its ears twitch (ear) and its eyes blink (blink), and the tail (tail1..tail4) sways, each piece a little late.
+	 */
+	private static final class LivingParts {
+		private final Map<String, Map<String, ModelPart>> cubes = new java.util.LinkedHashMap<>();
+		private final Map<String, float[]> hinges = new java.util.HashMap<>();
+
+		static String joint(JsonObject c) {
+			if (!c.has("anim")) {
+				return null;
+			}
+			String anim = c.get("anim").toString();
+			for (int i = 1; i <= 4; i++) {
+				if (anim.contains("tail" + i)) {
+					return "tail" + i;
+				}
+			}
+			if (anim.contains("\"ear\"")) {
+				float middle = arr(c.getAsJsonArray("from"))[0] + arr(c.getAsJsonArray("to"))[0];
+				return middle < 0f ? "earA" : "earB";
+			}
+			for (String leg : new String[] {"paw", "haunch"}) {
+				if (anim.contains("\"" + leg + "\"")) {
+					float middle = arr(c.getAsJsonArray("from"))[0] + arr(c.getAsJsonArray("to"))[0];
+					return leg + (middle < 0f ? "A" : "B");
+				}
+			}
+			if (anim.contains("\"blink\"")) {
+				return "lid";
+			}
+			if (anim.contains("\"look\"")) {
+				return "look";
+			}
+			for (String own : new String[] {"hop", "flutterp", "flutterm"}) {
+				if (anim.contains("\"" + own + "\"")) {
+					return own;
+				}
+			}
+			return anim.contains("\"breathe\"") ? "breathe" : null;
+		}
+
+		void add(String joint, float[] hinge, String name, ModelPart part) {
+			hinges.putIfAbsent(joint, hinge);
+			cubes.computeIfAbsent(joint, k -> new java.util.LinkedHashMap<>()).put(name, part);
+		}
+
+		private final Map<String, ModelPart> joints = new java.util.HashMap<>();
+		private ModelPart lids;
+
+		/** Goes from the pose on the head to `x y z`, `off` of the way. */
+		private void held(String joint, float off, float x, float y, float z) {
+			ModelPart p = joints.get(joint);
+			if (p != null) {
+				p.xRot += (x - p.xRot) * off;
+				p.yRot += (y - p.yRot) * off;
+				p.zRot += (z - p.zRot) * off;
+			}
+		}
+
+		/**
+		 * The cat while its player holds it under the front legs: it hangs upright, paddles at first, looks into the player's
+		 * face, then shuts its eyes, purrs, kneads the air and rubs its head about. Legs and tail swing after its movements.
+		 */
+		private void inHands(float t) {
+			if (feel == null) {
+				return;
+			}
+			float paws = feel[0];
+			float hind = feel[1];
+			float face = feel[2];
+			float tail = feel[3];
+			float purr = feel[4];
+			float kick = feel[5];
+			float fore = feel[6];
+			float aside = feel[7];
+			float flat = feel[8];
+			for (int side = -1; side <= 1; side += 2) {
+				String s = side < 0 ? "B" : "A"; // A is the cat's side at a positive x
+				float knead = purr * (0.5f + 0.5f * (float) Math.sin(t * 4.2f + (side > 0 ? 0f : Math.PI)));
+				held("paw" + s, paws, 1.25f - 0.6f * knead + 0.45f * kick * (float) Math.sin(t * 11f + side * 1.5f) + 0.4f * fore, -side * (0.4f - 0.25f * purr) + 0.3f * aside, 0f);
+				held("haunch" + s, hind, 1.75f + 0.1f * (float) Math.sin(t * 1.7f + side * 0.5f) + 0.5f * kick * (float) Math.sin(t * 11f - side * 1.5f) + fore, -side * 0.12f + aside, 0f);
+				held("ear" + s, face, 0f, 0f, side * (0.5f * kick - 0.14f * purr));
+			}
+			float rub = purr * (float) Math.sin(t * 2.1f);
+			held("look", face, 1.3f - 0.2f * kick + 0.1f * purr + 0.08f * purr * (float) Math.sin(t * 4.2f) + 0.35f * fore, 0.3f * rub - 0.4f * aside,
+				0.24f * purr * (float) Math.sin(t * 2.1f - 0.5f) + 0.3f * kick * (float) Math.sin(t * 5f));
+			held("tail1", tail, -0.25f + 0.8f * fore, 0.2f * (float) Math.sin(t * 2.1f) + 0.8f * aside, 0f);
+			held("tail2", tail, -1.05f + 0.6f * fore, 0f, 0.2f * (float) Math.sin(t * 2.1f - 0.6f) - 0.5f * aside);
+			held("tail3", tail, 0.2f + 0.6f * fore, 0f, 0.3f * (float) Math.sin(t * 2.1f - 1.3f) - 0.5f * aside);
+			held("tail4", tail, 0.5f + 0.5f * fore, 0f, 0.45f * (float) Math.sin(t * 2.1f - 2f));
+			ModelPart root = joints.get("tail1");
+			if (root != null) {
+				root.zRot += feel[9]; // to the side, past the player's head
+			}
+			ModelPart body = joints.get("breathe");
+			if (body != null) {
+				// slow deep breaths; it sinks together when it is set down
+				body.yScale = (body.yScale - 1f) * (1f - 0.5f * purr) + 1f - 0.45f * flat;
+				body.xScale = 1f + 0.05f * purr * (float) Math.sin(t * 2.1f) + 0.3f * flat;
+			}
+			ModelPart head = joints.get("look");
+			if (head != null) {
+				head.y = head.getInitialPose().y() + 1.8f * flat;
+			}
+			if (lids != null) {
+				lids.z = purr > 0.5f && t % 4.1f > 0.4f ? -0.12f : kick > 0.3f ? 0f : lids.z;
+			}
+		}
+
+		private ModelPart joined(String joint, Map<String, ModelPart> more) {
+			Map<String, ModelPart> parts = new java.util.LinkedHashMap<>(cubes.getOrDefault(joint, Map.of()));
+			parts.putAll(more);
+			return hinged(hinges.getOrDefault(joint, new float[3]), parts);
+		}
+
+		/** Puts the joints into the model and returns what moves them. */
+		List<java.util.function.Consumer<Float>> build(Map<String, ModelPart> into) {
+			List<java.util.function.Consumer<Float>> moves = new ArrayList<>();
+			if (cubes.containsKey("breathe")) {
+				ModelPart whole = joined("breathe", Map.of());
+				into.put("breathe", whole);
+				ModelPart p = pivotOf(whole);
+				joints.put("breathe", p);
+				moves.add(t -> {
+					float breath = (float) Math.sin(t * 2.1f);
+					p.yScale = 1f + 0.05f * breath;
+					p.xScale = 1f + 0.02f * breath;
+				});
+			}
+			if (cubes.containsKey("hop")) {
+				ModelPart whole = joined("hop", Map.of());
+				into.put("hop", whole);
+				ModelPart p = pivotOf(whole);
+				moves.add(t -> {
+					// crouches, jumps, lands flat and settles; then sits still for a while
+					float at = t % 2.2f;
+					float up = at > 0.25f && at < 0.75f ? (float) Math.sin((at - 0.25f) / 0.5f * Math.PI) : 0f;
+					float flat = at <= 0.25f ? (float) Math.sin(at / 0.25f * Math.PI)
+						: at >= 0.75f && at < 1.05f ? (float) Math.sin((at - 0.75f) / 0.3f * Math.PI) : 0f;
+					p.y = p.getInitialPose().y() - 3f * up;
+					p.yScale = 1f - 0.25f * flat + 0.12f * up;
+					p.xScale = 1f + 0.18f * flat - 0.08f * up;
+					p.zScale = p.xScale;
+				});
+			}
+			for (String wing : new String[] {"flutterp", "flutterm"}) {
+				if (cubes.containsKey(wing)) {
+					ModelPart whole = joined(wing, Map.of());
+					into.put(wing, whole);
+					ModelPart p = pivotOf(whole);
+					float side = wing.equals("flutterp") ? 1f : -1f; // which way is outwards
+					// now and then a quick burst of flaps
+					moves.add(t -> p.zRot = t % 3.5f < 0.9f ? side * 1.1f * Math.abs((float) Math.sin(t * 14f)) : 0f);
+				}
+			}
+			Map<String, ModelPart> face = new java.util.LinkedHashMap<>();
+			for (String ear : new String[] {"earA", "earB"}) {
+				if (cubes.containsKey(ear)) {
+					ModelPart whole = joined(ear, Map.of());
+					face.put(ear, whole);
+					ModelPart p = pivotOf(whole);
+					joints.put(ear, p);
+					float side = ear.equals("earA") ? -1f : 1f;
+					float every = ear.equals("earA") ? 4.3f : 6.7f;
+					moves.add(t -> {
+						float at = (t + side) % every;
+						p.zRot = at >= 0f && at < 0.3f ? side * 0.4f * (float) Math.sin(Math.PI * at / 0.3f) : 0f;
+					});
+				}
+			}
+			if (cubes.containsKey("lid")) {
+				ModelPart lids = new ModelPart(List.of(), cubes.get("lid"));
+				this.lids = lids;
+				face.put("lids", lids);
+				moves.add(t -> {
+					float at = t % 3.7f;
+					lids.z = at < 0.16f ? -0.12f : 0f; // forward, over the eyes
+				});
+			}
+			if (cubes.containsKey("look") || !face.isEmpty()) {
+				ModelPart whole = joined("look", face);
+				into.put("look", whole);
+				ModelPart p = pivotOf(whole);
+				joints.put("look", p);
+				// where the head is turned during each stretch of a few seconds: mostly ahead, sometimes to a side
+				float[] yaws = {0f, 0.45f, 0f, 0f, -0.4f, -0.4f, 0f};
+				float[] tilts = {0f, 0f, 0f, 0.18f, 0f, -0.1f, 0f};
+				moves.add(t -> {
+					int step = (int) (t / 2.4f);
+					float f = Math.min(1f, (t / 2.4f - step) * 2.4f / 0.45f);
+					f = f * f * (3f - 2f * f);
+					int now = Math.floorMod(step, yaws.length);
+					int before = Math.floorMod(step - 1, yaws.length);
+					p.yRot = yaws[before] + (yaws[now] - yaws[before]) * f;
+					p.zRot = tilts[before] + (tilts[now] - tilts[before]) * f;
+				});
+			}
+			ModelPart next = null;
+			for (int i = 4; i >= 1; i--) {
+				String name = "tail" + i;
+				if (!cubes.containsKey(name)) {
+					continue;
+				}
+				ModelPart whole = joined(name, next == null ? Map.of() : Map.of("next", next));
+				next = whole;
+				ModelPart p = pivotOf(whole);
+				joints.put(name, p);
+				int piece = i;
+				moves.add(t -> {
+					// a slow swish that travels down to the tip, and now and then a quick flick of the end
+					float at = t % 7f;
+					float flick = piece >= 3 && at < 0.7f ? 0.45f * (float) Math.sin(at / 0.7f * Math.PI * 3) : 0f;
+					float swing = (float) Math.sin(t * 1.7f - piece * 0.75f);
+					if (piece == 1) {
+						p.yRot = 0.3f * (float) Math.sin(t * 1.7f);
+					} else {
+						p.zRot = 0.28f * swing + flick;
+					}
+				});
+			}
+			if (next != null) {
+				into.put("tail", next);
+			}
+			for (String leg : new String[] {"pawA", "pawB", "haunchA", "haunchB"}) {
+				if (cubes.containsKey(leg)) {
+					ModelPart whole = joined(leg, Map.of());
+					into.put(leg, whole);
+					joints.put(leg, pivotOf(whole));
+				}
+			}
+			if (joints.containsKey("pawA")) {
+				moves.add(this::inHands);
+			}
+			return moves;
+		}
+	}
+
+	/** Whether the model is a pet that sits on the shoulder. */
+	public static boolean isPet(String id) {
+		JsonObject o = id == null ? null : RAW.get(id);
+		return o != null && Pet.bone(o.getAsJsonArray("cubes").get(0).getAsJsonObject()) != null;
+	}
+
+	/** Whether the model is the baby dragon, which now and then flies round its player. */
+	public static boolean isDragon(String id) {
+		JsonObject o = id == null ? null : RAW.get(id);
+		return o != null && "dbody".equals(Pet.bone(o.getAsJsonArray("cubes").get(0).getAsJsonObject()));
+	}
+
+	/** Like animate, but nothing leaves its place: for a card that shows the item alone. */
+	public static void animateInPlace(ModelPart root, float seconds) {
+		Pet.inPlace = true;
+		try {
+			animate(root, seconds);
+		} finally {
+			Pet.inPlace = false;
+		}
+	}
+
 	/** Moves the parts of a model that were put in groups named bob (up and down) or spin (turning), for the given time. */
 	public static void animate(ModelPart root, float seconds) {
+		List<java.util.function.Consumer<Float>> alive = root == null ? null : ALIVE.get(root);
+		if (alive != null) {
+			for (java.util.function.Consumer<Float> a : alive) {
+				a.accept(seconds);
+			}
+		}
 		List<Mover> list = root == null ? null : MOVERS.get(root);
 		if (list == null) {
 			return;
 		}
 		for (Mover m : list) {
-			m.part().y = m.bob() ? (float) Math.sin(seconds * 2.6) * 0.7f : 0f;
-			m.part().yRot = m.spin() ? seconds * 0.9f : 0f;
+			if (m.side() != 0f) {
+				float phase = seconds / BEAT;
+				float p = phase - (float) Math.floor(phase);
+				// forward while pushing down, folded back while coming up
+				float sweep = p < DOWN ? -9f * (float) Math.sin(Math.PI * p / DOWN) : 20f * (float) Math.sin(Math.PI * (p - DOWN) / (1f - DOWN));
+				m.part().zRot = -m.side() * radians(8f + 30f * stroke(phase));
+				m.part().yRot = -m.side() * radians(sweep);
+				if (m.tip() != null) {
+					// the outer half follows late: it trails behind while the wing lifts and whips forward on the way down. It turns
+					// around the upright seam between the two halves, so they never come apart
+					float late = phase - 0.14f - (float) Math.floor(phase - 0.14f);
+					float bend = late < DOWN ? -14f * (float) Math.sin(Math.PI * late / DOWN) : 38f * (float) Math.sin(Math.PI * (late - DOWN) / (1f - DOWN));
+					m.tip().yRot = -m.side() * radians(bend);
+				}
+				continue;
+			}
+			// bob2 floats the other way round from bob; rain1..rain3 fall one after another; buzz trembles quickly
+			float y = m.words().contains("bob") ? (float) Math.sin(seconds * 2.6 + (m.words().contains("bob2") ? Math.PI : 0)) * 0.7f : 0f;
+			for (int drop = 1; drop <= 3; drop++) {
+				if (m.words().contains("rain" + drop)) {
+					float fallen = seconds * 1.1f + drop / 3f;
+					y += 8f * (fallen - (float) Math.floor(fallen));
+				}
+			}
+			if (m.words().contains("buzz")) {
+				y += (float) Math.sin(seconds * 38f) * 0.45f;
+			}
+			m.part().y = y;
+			m.part().yRot = m.words().contains("spin") ? seconds * SPIN : 0f;
 		}
 	}
 
-	private static ModelPart cube(JsonObject c, float texW, float texH) {
-		return cube(c, texW, texH, 0f, 0f, 0f);
+	private static ModelPart empty() {
+		return new ModelPart(List.of(), Map.of());
 	}
 
-	/** The cube as a part; (px, py, pz) is the pivot of the body part it hangs from, so it stays where it was modelled. */
-	private static ModelPart cube(JsonObject c, float texW, float texH, float px, float py, float pz) {
+	/** Each cube's corners as {from x, y, z, to x, y, z, 1 if it is turning round} in Blockbench's axes. */
+	public static List<float[]> places(String id) {
+		List<float[]> out = new ArrayList<>();
+		JsonObject o = RAW.get(id);
+		if (o != null) {
+			for (JsonElement e : o.getAsJsonArray("cubes")) {
+				float[] f = arr(e.getAsJsonObject().getAsJsonArray("from"));
+				float[] t = arr(e.getAsJsonObject().getAsJsonArray("to"));
+				boolean turns = e.getAsJsonObject().has("anim") && e.getAsJsonObject().get("anim").toString().contains("\"spin\"");
+				out.add(new float[] {f[0], f[1], f[2], t[0], t[1], t[2], turns ? 1f : 0f});
+			}
+		}
+		return out;
+	}
+
+	/** The cube as a part. */
+	private static ModelPart cube(JsonObject c, float texW, float texH) {
 		float[] f = arr(c.getAsJsonArray("from"));
 		float[] t = arr(c.getAsJsonArray("to"));
 		float[] origin = arr(c.getAsJsonArray("origin"));
@@ -192,6 +623,10 @@ public final class CustomModels {
 			float[] org = {lo[0], lo[1], lo[2]};
 			float[] dim = {hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]};
 			org[axis] = gn[axis] < 0 ? lo[axis] : hi[axis];
+			if (Math.abs(hi[axis] - lo[axis]) < 0.02f) {
+				// the two sides of something flat, like the skin of a wing, are kept a hair apart, or they flicker through each other
+				org[axis] += 0.015f * gn[axis];
+			}
 			dim[axis] = 0f;
 			// which of the game's six directions is this face? Ask a probe box.
 			Direction dir = null;
@@ -244,7 +679,7 @@ public final class CustomModels {
 		}
 		// The position is the part's starting pose, not just its fields: the game puts a part back to its starting pose
 		// before every frame of a model that is animated (as in the world), which would drop the cube by its origin.
-		part.setInitialPose(net.minecraft.client.model.geom.PartPose.offsetAndRotation(-origin[0] - px, -origin[1] - py, origin[2] - pz, rx, ry, rz));
+		part.setInitialPose(net.minecraft.client.model.geom.PartPose.offsetAndRotation(-origin[0], -origin[1], origin[2], rx, ry, rz));
 		part.resetPose();
 		return part;
 	}
@@ -276,50 +711,143 @@ public final class CustomModels {
 
 	/** An item whose cubes follow the body part named by their Blockbench group. */
 	public static Rig buildRig(String id) {
+		return buildRig(id, false);
+	}
+
+	/** The dragon's flames are a rig of their own (flames = true), so that they can be drawn at full brightness. */
+	public static Rig buildRig(String id, boolean flames) {
 		JsonObject o = RAW.get(id);
 		if (o == null) {
 			return null;
 		}
-		float texW = o.get("width").getAsFloat();
-		float texH = o.get("height").getAsFloat();
 		net.minecraft.client.model.player.PlayerModel d = driver();
 		Map<String, ModelPart> bodyParts = new java.util.LinkedHashMap<>();
+		List<ModelPart> own = new ArrayList<>();
+		JsonArray all = o.getAsJsonArray("cubes");
 		for (String part : PARTS) {
 			net.minecraft.client.model.geom.PartPose pivot = partOf(d, part).getInitialPose();
-			Map<String, ModelPart> cubes = new java.util.LinkedHashMap<>();
-			int n = 0;
-			for (JsonElement e : o.getAsJsonArray("cubes")) {
-				JsonObject c = e.getAsJsonObject();
-				String own = c.has("part") ? c.get("part").getAsString() : "body";
-				if (own.equals(part)) {
-					cubes.put("c" + (n++), cube(c, texW, texH, pivot.x(), pivot.y(), pivot.z()));
-				}
+			java.util.function.IntPredicate here = n -> {
+				JsonObject c = all.get(n).getAsJsonObject();
+				return DragonPet.flame(c) == flames && part.equals(c.has("part") ? c.get("part").getAsString() : "body");
+			};
+			Map<String, ModelPart> inside = new java.util.LinkedHashMap<>();
+			if (java.util.stream.IntStream.range(0, all.size()).anyMatch(here)) {
+				// the same parts as anywhere else (so they move), shifted so the body part's pivot is their origin
+				ModelPart model = build(id, here);
+				own.add(model);
+				ModelPart shift = new ModelPart(List.of(), Map.of("model", model));
+				shift.setInitialPose(net.minecraft.client.model.geom.PartPose.offset(-pivot.x(), -pivot.y(), -pivot.z()));
+				shift.resetPose();
+				inside.put("shift", shift);
 			}
-			ModelPart bp = new ModelPart(List.of(), cubes);
+			ModelPart bp = new ModelPart(List.of(), inside);
 			bp.setInitialPose(net.minecraft.client.model.geom.PartPose.offset(pivot.x(), pivot.y(), pivot.z()));
 			bp.resetPose();
 			bodyParts.put(part, bp);
 		}
-		return new Rig(new ModelPart(List.of(), bodyParts), bodyParts);
+		return new Rig(id, new ModelPart(List.of(), bodyParts), bodyParts, own);
 	}
 
 	/** Cubes that move with the player's head, body, arms and legs. */
 	public static final class Rig extends Model<AvatarRenderState> {
 		private final Map<String, ModelPart> bodyParts;
 
-		public Rig(ModelPart root, Map<String, ModelPart> bodyParts) {
+		private final List<ModelPart> own;
+		private final String id;
+
+		public Rig(String id, ModelPart root, Map<String, ModelPart> bodyParts, List<ModelPart> own) {
 			super(root, RenderTypes::entityCutout);
+			this.id = id;
 			this.bodyParts = bodyParts;
+			this.own = own;
 		}
 
 		@Override
 		public void setupAnim(AvatarRenderState state) {
 			super.setupAnim(state);
+			String name = state instanceof CosmeticNamed named ? named.roolclient$name() : null;
+			EmoteStore.Emote emote = EmoteStore.emoteOf(name);
+			if (emote != null) {
+				dance(emote, EmoteStore.elapsed(name), state.ageInTicks / 20f);
+				return;
+			}
 			net.minecraft.client.model.player.PlayerModel d = driver();
 			d.setupAnim(state);
 			for (String part : PARTS) {
 				bodyParts.get(part).loadPose(partOf(d, part).storePose());
 			}
+			// a pet on the shoulder makes way for a turning head and a swinging arm
+			Pet.headTurn = d.head.yRot;
+			Pet.armSwing = d.rightArm.xRot;
+			for (ModelPart model : own) {
+				CustomModels.animate(model, state.ageInTicks / 20f);
+			}
+			Pet.headTurn = 0f;
+			Pet.armSwing = 0f;
+		}
+
+		/** The bones of an emote that carry PARTS. */
+		private static final int[] BONES = {0, 1, 2, 4, 6, 8};
+
+		/** During an emote: a pet does its own part in it, anything else goes along with the dancing body. */
+		private void dance(EmoteStore.Emote emote, long ms, float seconds) {
+			float[] at = new float[7];
+			for (int i = 0; i < PARTS.length; i++) {
+				emote.sample(ms, BONES[i], at);
+				put(bodyParts.get(PARTS[i]), at);
+			}
+			if (isPet(id)) {
+				Pet.feel = petFeels(emote, ms, at);
+				Pet.headTurn = emote.extra ? headTurn(emote, ms) * (1f - (Pet.feel == null ? 0f : Pet.feel[0])) : 0f;
+				put(bodyParts.get("body"), at);
+			}
+			try {
+				for (ModelPart model : own) {
+					CustomModels.animate(model, seconds);
+				}
+			} finally {
+				Pet.feel = null;
+				Pet.headTurn = 0f;
+			}
+		}
+
+		private static void put(ModelPart part, float[] at) {
+			part.x = at[0];
+			part.y = at[1];
+			part.z = at[2];
+			EmoteModel.turn(part, new org.joml.Quaternionf(at[3], at[4], at[5], at[6]));
+		}
+
+		/** How far the head is turned against the body. */
+		private static float headTurn(EmoteStore.Emote emote, long ms) {
+			float[] body = new float[7];
+			float[] head = new float[7];
+			emote.sample(ms, 1, body);
+			emote.sample(ms, 0, head);
+			org.joml.Vector3f look = new org.joml.Quaternionf(body[3], body[4], body[5], body[6]).conjugate()
+				.mul(new org.joml.Quaternionf(head[3], head[4], head[5], head[6])).transform(new org.joml.Vector3f(0, 0, -1));
+			return (float) Math.atan2(-look.x, -look.z);
+		}
+	}
+
+	/** Writes where a pet is during an emote, and returns what Pet.feel is then. */
+	private static float[] petFeels(EmoteStore.Emote emote, long ms, float[] at) {
+		if (emote.extra) { // made with room for a pet, or for this very pet
+			emote.sampleWorn(ms, emote.takes, false, at);
+			return "pet".equals(emote.takes) ? emote.feel(ms) : null;
+		}
+		float air = PetSpot.at(emote, ms, at);
+		return air < 0.01f ? null : new float[] {air, 0f, 0f, air, 0f, air, 0f, 0f, 0f};
+	}
+
+	/** Whether the dragon of this player breathes fire at this time. */
+	public static boolean burning(String name, float seconds) {
+		EmoteStore.Emote emote = EmoteStore.emoteOf(name);
+		Pet.feel = emote == null ? null : petFeels(emote, EmoteStore.elapsed(name), new float[7]);
+		try {
+			return DragonPet.burning(seconds);
+		} finally {
+			Pet.feel = null;
 		}
 	}
 
@@ -327,14 +855,29 @@ public final class CustomModels {
 	public static final class Worn extends Model<AvatarRenderState> {
 		private final boolean head;
 
-		public Worn(ModelPart root, boolean head) {
+		private final String id;
+
+		public Worn(String id, ModelPart root, boolean head) {
 			super(root, RenderTypes::entityCutout);
+			this.id = id;
 			this.head = head;
 		}
 
 		@Override
 		public void setupAnim(AvatarRenderState state) {
 			super.setupAnim(state);
+			String name = state instanceof CosmeticNamed named ? named.roolclient$name() : null;
+			EmoteStore.Emote emote = EmoteStore.emoteOf(name);
+			if (emote != null) {
+				// while dancing the layer has already placed it; the cat also knows that it is being held
+				feel = emote.takes(id) ? emote.feel(EmoteStore.elapsed(name)) : null;
+				try {
+					animate(root, state.ageInTicks / 20f);
+				} finally {
+					feel = null;
+				}
+				return;
+			}
 			if (head) {
 				root.yRot = state.yRot * ((float) Math.PI / 180f);
 				root.xRot = state.xRot * ((float) Math.PI / 180f);

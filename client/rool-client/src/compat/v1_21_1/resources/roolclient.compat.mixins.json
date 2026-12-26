@@ -3,6 +3,7 @@
 	"package": "dev.rool.client.compat.mixin",
 	"compatibilityLevel": "JAVA_25",
 	"client": [
+    "EmoteLayersMixin",
 		"ScreenFireMixin",
 		"HeldItemMixin",
 		"SliderSkinMixin",

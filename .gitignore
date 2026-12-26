@@ -9,3 +9,11 @@ client/rool-client/.gradle
 server-update.zip
 server-update
 scratch*.txt
+
+# dance music stays on the server that serves it, not in the repository
+server/data/emotes/*.wav
+server/data/emotes/*.ogg
+server/data/accounts.json*
+server/data/backups/
+
+__pycache__/

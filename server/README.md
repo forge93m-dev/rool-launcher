@@ -23,8 +23,17 @@ It listens on port 8787 (change it with the `PORT` environment variable). Player
 
 ## Names
 
-There are no accounts and nothing to claim. A name is just a name: whoever asks can set what it wears. That is fine for
-a group of friends. The server only stores names and cosmetic ids.
+A nickname can be owned (`accounts.js`). The launcher makes a secret key on the player's computer and claims the nickname
+with it; from then on only that key can change what the name wears or start its dances. The server keeps the public half,
+which opens nothing, in `data/accounts.json`, with a copy for each of the last 14 days in `data/backups`. A damaged file is
+replaced by the newest copy; without one the server does not start, rather than setting every name free.
+
+- Requests prove the key with the header `X-Rool-Ticket`: a text signed by the launcher that is good for some days. The
+  game gets such a ticket, never the key.
+- One key owns up to 3 names. A name nobody used for 180 days can be taken by somebody else. `Player` belongs to nobody.
+- A name nobody owns can be changed by anybody, so launchers from before accounts go on working.
+- A player who lost both the key and the recovery code: set the name free with the admin request below.
+- This protects names inside Rool only. Minecraft servers check names in their own way.
 
 ## Endpoints
 
@@ -34,6 +43,11 @@ a group of friends. The server only stores names and cosmetic ids.
 | GET | `/v1/asset/<id>.png` | The picture of one item (`/v1/cape/<id>.png` still works) |
 | GET | `/v1/players?names=a,b,c` | What those players wear: `{Name: {cape, wings, hat}}` |
 | PUT | `/v1/me` | `{name, slot, id}` puts an item on, `id: null` takes it off. `{name, worn: {cape, wings, hat}}` sets everything in one request |
+| GET | `/v1/account?name=a` | Needs a ticket. `{state: mine, taken or free, names: the ones this key owns}` |
+| POST | `/v1/claim`, `/v1/release` | Need a ticket. `{name}` makes a free name one's own, or gives it up with everything it wears |
+| GET | `/v1/emotes`, `/v1/emote/<id>.json` | The dances in `data/emotes`. Sound is never served: a dance only names its song, and players add their own file in the game |
+| PUT | `/v1/dance` | `{name, id}` starts a dance, `id: null` stops it |
+| GET | `/v1/dancing?names=a,b,c` | Who is dancing: `{Name: {id, ms}}` |
 | GET | `/v1/updates` | Newest launcher and client versions |
 
 ## Adding cosmetics
@@ -46,7 +60,7 @@ draws (see `CosmeticModels.java`). A moving cape stacks its frames downwards (64
 ## Limits and cleaning up
 
 - One address can make at most 120 changes a minute and create 30 new names a day.
-- To remove a name from the list, start the server with an admin key (`set ADMIN_KEY=your-long-secret` then `node index.js`), then:
+- To remove a name and set it free, start the server with an admin key (`set ADMIN_KEY=your-long-secret` then `node index.js`), then:
 
   `curl -X DELETE -H "X-Admin-Key: your-long-secret" "https://your-server/v1/admin/name?name=Notch"`
 

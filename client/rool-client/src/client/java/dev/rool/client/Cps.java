@@ -22,8 +22,10 @@ public final class Cps {
 		long now = System.currentTimeMillis();
 		if (key.equals(KeyMappingHelper.getBoundKeyOf(mc.options.keyAttack))) {
 			LEFT.addLast(now);
+			PlayStats.clicked();
 		} else if (key.equals(KeyMappingHelper.getBoundKeyOf(mc.options.keyUse))) {
 			RIGHT.addLast(now);
+			PlayStats.clicked();
 		}
 	}
 

@@ -120,9 +120,14 @@ public final class CosmeticPreview {
 	private static final java.util.Map<String, ModelPart> INNER = new java.util.HashMap<>();
 
 	/** A Blockbench model on its own: moved so its middle is the middle of the card, and the largest side fits. */
-	private static Model.Simple aloneModel(String id) {
+	private static Model.Simple aloneModel(String id, float middle) {
 		Model.Simple model = aloneBuilt(id);
-		CustomModels.animate(INNER.get("a:" + id), seconds());
+		float[] b = CustomModels.bounds(id);
+		ModelPart inner = INNER.get("a:" + id);
+		// as the starting pose: the game puts every part back to it before drawing, which would undo plain fields
+		inner.setInitialPose(net.minecraft.client.model.geom.PartPose.offset(-(b[0] + b[3]) / 2f, middle - (b[1] + b[4]) / 2f, -(b[2] + b[5]) / 2f));
+		inner.resetPose();
+		CustomModels.animateInPlace(INNER.get("a:" + id), seconds());
 		return model;
 	}
 
@@ -132,22 +137,22 @@ public final class CosmeticPreview {
 			ModelPart inner = CustomModels.build(k);
 			INNER.put("a:" + k, inner);
 			ModelPart wrap = new ModelPart(java.util.List.of(), java.util.Map.of("m", inner));
-			// the card's middle is 14 units below the model's origin; the model is moved there and turned about its own middle
-			inner.x = -(b[0] + b[3]) / 2f;
-			inner.y = 14f - (b[1] + b[4]) / 2f;
-			inner.z = -(b[2] + b[5]) / 2f;
 			return new Model.Simple(wrap, RenderTypes::entityCutout);
 		});
 	}
 
-	/** A Blockbench model where it sits on a player, standing still. */
-	private static Model.Simple restModel(String id) {
-		Model.Simple model = AT_REST.computeIfAbsent(id, k -> {
-			ModelPart inner = CustomModels.build(k);
+	/**
+	 * A Blockbench model where it sits on a player, standing still, with only the cubes whose bit is set. The player and
+	 * what they wear are separate pictures laid over each other, so what the body should hide has to be drawn before it.
+	 */
+	private static Model.Simple restModel(String id, long cubes) {
+		String key = id + ":" + cubes;
+		Model.Simple model = AT_REST.computeIfAbsent(key, k -> {
+			ModelPart inner = CustomModels.build(id, n -> (cubes & (1L << n)) != 0);
 			INNER.put("r:" + k, inner);
 			return new Model.Simple(new ModelPart(java.util.List.of(), java.util.Map.of("m", inner)), RenderTypes::entityCutout);
 		});
-		CustomModels.animate(INNER.get("r:" + id), seconds());
+		CustomModels.animate(INNER.get("r:" + key), seconds());
 		return model;
 	}
 
@@ -163,10 +168,16 @@ public final class CosmeticPreview {
 		if (CustomModels.has(id)) {
 			ensure();
 			float[] b = CustomModels.bounds(id);
-			float extent = Math.max(b[3] - b[0], Math.max(b[4] - b[1], b[5] - b[2])) * 1.25f;
 			float h = Math.min(y1 - y0, (x1 - x0) * 0.9f);
+			// wide things such as wings may use the card's whole width, not only its height
+			float across = (b[3] - b[0]) * h / Math.max(1, x1 - x0);
+			float extent = Math.max(across, Math.max(b[4] - b[1], b[5] - b[2]) * 1.25f);
 			float rock = (float) Math.sin(seconds() * 1.1f) * 28f;
-			Compat.skin(g, aloneModel(id), texture, h * 16f / Math.max(4f, extent) * menuScale, -12f, 25f + rock, -1.0625f, x0, y0, x1, y1);
+			// The game stands a model on the bottom of its box, 1.601 blocks below the model's origin; this is how far
+			// below the origin (in model units) the middle of the box is at the size used here.
+			float middle = Compat.SKIN_FOLLOWS_POSE ? 11.8f // those versions centre the box themselves
+				: 25.6f - (y1 - y0) * Math.max(4f, extent) / (2f * h);
+			Compat.skin(g, aloneModel(id, middle), texture, h * 16f / Math.max(4f, extent) * menuScale, -12f, 25f + rock, -1.0625f, x0, y0, x1, y1);
 			return;
 		}
 		item(g, type, texture, x0, y0, x1, y1, menuScale);
@@ -191,6 +202,80 @@ public final class CosmeticPreview {
 		}
 	}
 
+	/** How much of a cube lies within the player's torso, from 0 to 1. */
+	private static float inside(float[] c) {
+		float[] torso = {-4f, -12f, -2f, 4f, 0f, 2f};
+		float share = 1f;
+		for (int axis = 0; axis < 3; axis++) {
+			float size = c[axis + 3] - c[axis];
+			float shared = Math.min(c[axis + 3], torso[axis + 3]) - Math.max(c[axis], torso[axis]);
+			share *= size <= 0f ? 1f : Math.max(0f, shared) / size;
+		}
+		return share;
+	}
+
+	/** The cubes of a model that lie behind the player as seen with this turn, one bit each. */
+	private static long farSide(String id, float yaw) {
+		double turn = Math.toRadians(yaw);
+		boolean hat = "head".equals(CustomModels.attach(id));
+		long far = 0;
+		if (CustomModels.isDragon(id)) {
+			float[] at = DragonPet.flownTo(seconds());
+			if (at != null) { // in the air it is behind the player or in front as a whole
+				return at[1] * Math.cos(turn) - at[0] * Math.sin(turn) > 0 ? ~0L : 0L;
+			}
+		}
+		java.util.List<float[]> places = CustomModels.places(id);
+		for (int n = 0; n < Math.min(64, places.size()); n++) {
+			float[] c = places.get(n);
+			float x = (c[0] + c[3]) / 2f;
+			float z = (c[2] + c[5]) / 2f;
+			if (c[6] > 0f) { // where it has turned to by now
+				double a = seconds() * CustomModels.SPIN;
+				float nx = (float) (x * Math.cos(a) - z * Math.sin(a));
+				z = (float) (x * Math.sin(a) + z * Math.cos(a));
+				x = nx;
+			}
+			boolean onTop = hat && c[1] >= 7.8f; // above the head: nothing of the player can be in front of it
+			// a strap runs through the body and only its skin-deep edge may show: drawn after the body it would all show
+			boolean sunk = !hat && inside(c) > 0.6f;
+			if (!onTop && (sunk || z * Math.cos(turn) - x * Math.sin(turn) > 0.6)) {
+				far |= 1L << n;
+			}
+		}
+		return far;
+	}
+
+	private static float zoom = 1f;
+	private static float focusX = 0.5f;
+	private static float focusY = 0.5f;
+	private static long movedAt;
+
+	/** Glides the view towards the place where things of this kind are worn; with no kind, back to the whole player. */
+	private static void aim(String type) {
+		// how much closer, and which point of the box (as parts of its width and height) comes to its middle
+		float[] want = switch (type == null ? "" : type) {
+			case "hat" -> new float[] {1.9f, 0.5f, 0.31f};
+			case "wings" -> new float[] {1.35f, 0.5f, 0.48f};
+			case "cape" -> new float[] {1.45f, 0.5f, 0.54f};
+			case "extra" -> new float[] {1.7f, 0.4f, 0.38f};
+			case "dragon" -> new float[] {1.3f, 0.46f, 0.38f}; // room for it to fly
+			default -> new float[] {1f, 0.5f, 0.5f};
+		};
+		long now = System.nanoTime();
+		float step = 1f - (float) Math.exp(-(now - movedAt) / 1e9 * 9.0);
+		if (now - movedAt > 500_000_000L) {
+			zoom = 1f; // the menu has just been opened: start from the whole player
+			focusX = 0.5f;
+			focusY = 0.5f;
+			step = 0f;
+		}
+		movedAt = now;
+		zoom += (want[0] - zoom) * step;
+		focusX += (want[1] - focusX) * step;
+		focusY += (want[2] - focusY) * step;
+	}
+
 	/**
 	 * The player in their current skin wearing what they wear, with one cosmetic swapped in while the mouse is over it.
 	 * Capes and wings are shown from the back, hats from the front, so the layers never need to cross.
@@ -207,19 +292,40 @@ public final class CosmeticPreview {
 		String wingId = "wings".equals(hoverType) ? hoverId : null;
 		String hatId = "hat".equals(hoverType) ? hoverId : CapeStore.wornBy(name, "hat");
 		String extraId = "extra".equals(hoverType) ? hoverId : null;
-		boolean front = "hat".equals(hoverType) || extraId != null || (capeId == null && wingId == null);
+		// capes and wings are on the back, so that tab looks from behind even with nothing on
+		boolean front = !"cape".equals(hoverType) && !"wings".equals(hoverType);
 		float rock = (float) Math.sin(t * 1.1f) * 25f;
-		float yaw = front ? 15f + rock : 180f + rock;
+		// extras sit on the +x shoulder, so they are shown turned to bring that side forward
+		float yaw = extraId != null ? 25f + rock * 0.6f : front ? 15f + rock : 180f + rock;
 		// the box also has to hold a hat standing above the head, so the player is a little smaller and lower
 		float scale = 0.95f * (y1 - y0) / 2.6f * menuScale;
 		float pivot = -1.28f;
 		ClientAsset.Texture bodyTexture = skin.body();
+		// the camera comes closer: the same picture in a larger box, cut off at the edges of the card
+		aim(CustomModels.isDragon(extraId) ? "dragon" : hoverType);
+		g.enableScissor(x0, y0, x1, y1);
+		int width = x1 - x0;
+		int height = y1 - y0;
+		x0 = Math.round(x0 + width / 2f - focusX * width * zoom);
+		y0 = Math.round(y0 + height / 2f - focusY * height * zoom);
+		x1 = x0 + Math.round(width * zoom);
+		y1 = y0 + Math.round(height * zoom);
+		scale *= zoom;
+		// first what is on the far side of the player, then the player, then the rest
+		for (String id : new String[] {wingId, extraId, hatId}) {
+			if (id != null && CustomModels.has(id) && CapeStore.textureFor(id) != null) {
+				long far = farSide(id, yaw);
+				if (far != 0) {
+					Compat.skin(g, restModel(id, far), CapeStore.textureFor(id).texturePath(), scale, -5f, yaw, pivot, x0, y0, x1, y1);
+				}
+			}
+		}
 		Compat.skin(g, body, bodyTexture.texturePath(), scale, -5f, yaw, pivot, x0, y0, x1, y1);
 		if (wingId != null) {
 			var tex = CapeStore.textureFor(wingId);
 			if (tex != null) {
 				if (CustomModels.has(wingId)) {
-					Compat.skin(g, restModel(wingId), tex.texturePath(), scale, -5f, yaw, pivot, x0, y0, x1, y1);
+					Compat.skin(g, restModel(wingId, ~farSide(wingId, yaw)), tex.texturePath(), scale, -5f, yaw, pivot, x0, y0, x1, y1);
 				} else {
 					flap(t, false);
 					Compat.skin(g, wings, tex.texturePath(), scale, -5f, yaw, pivot, x0, y0, x1, y1);
@@ -235,14 +341,15 @@ public final class CosmeticPreview {
 		if (extraId != null && CustomModels.has(extraId)) {
 			var tex = CapeStore.textureFor(extraId);
 			if (tex != null) {
-				Compat.skin(g, restModel(extraId), tex.texturePath(), scale, -5f, yaw, pivot, x0, y0, x1, y1);
+				Compat.skin(g, restModel(extraId, ~farSide(extraId, yaw)), tex.texturePath(), scale, -5f, yaw, pivot, x0, y0, x1, y1);
 			}
 		}
 		if (hatId != null) {
 			var tex = CapeStore.textureFor(hatId);
 			if (tex != null) {
-				Compat.skin(g, CustomModels.has(hatId) ? restModel(hatId) : hat, tex.texturePath(), scale, -5f, yaw, pivot, x0, y0, x1, y1);
+				Compat.skin(g, CustomModels.has(hatId) ? restModel(hatId, ~farSide(hatId, yaw)) : hat, tex.texturePath(), scale, -5f, yaw, pivot, x0, y0, x1, y1);
 			}
 		}
+		g.disableScissor();
 	}
 }

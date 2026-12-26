@@ -1,9 +1,10 @@
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, shell } from 'electron';
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, safeStorage, shell } from 'electron';
 import { execFile } from 'child_process';
 import fs from 'fs';
 import fsp from 'fs/promises';
 import os from 'os';
 import path from 'path';
+import { pathToFileURL } from 'url';
 import crypto from 'crypto';
 import { Launcher } from './launcher';
 import * as modrinth from './modrinth';
@@ -12,11 +13,15 @@ import { applySkin, validateSkin } from './skin';
 import { defaultVariant, extractDefaultSkin } from './defaultskin';
 import * as modpack from './modpack';
 import { analyzeCrash, findModFile, Fix } from './crash';
-import { backupWorlds, childPath, listBackups, listShots, listWorlds, restoreBackup } from './library';
+import { Account, NameInfo } from './account';
+import { Figure } from './figure';
+import { hunt, readMods, startsFor, Stopped, Trials, withUsers } from './culprit';
+import { listWallpapers, steamFolder } from './wallpapers';
+import { backupWorlds, childPath, lastWorld, listBackups, listShots, listWorlds, restoreBackup } from './library';
 import { decodeShare, encodeShare, SharedProfile } from './share';
 import { CLIENT_JAR_NAME, CLIENT_MC, CLIENT_VERSIONS, clientAvailable, clientSupports, pinTooOldForClient, syncRoolClient } from './roolclient';
 import { checkUpdates, RELEASES_REPO } from './updates';
-import { autoUpdater } from 'electron-updater';
+import type { AppUpdater } from 'electron-updater';
 import * as res from './resources';
 import * as archive from './archive';
 import * as foreign from './foreign';
@@ -56,6 +61,8 @@ interface Config {
   jvmArgs: string;
   showSnapshots: boolean;
   showOld: boolean;
+  codeSaved?: string; // the account whose recovery code the player has put away
+  character?: boolean; // the player's character on the home page (default on)
   onLaunch: 'minimize' | 'keep' | 'close';
   armModel?: 'auto' | 'wide' | 'slim';
   performanceBundle?: boolean; // install speed-up mods next to Rool Client (default on)
@@ -65,6 +72,8 @@ interface Config {
   crashBundle?: boolean; // crash fixers and profilers (default on)
   ramAuto?: boolean; // choose the memory from the computer's free memory when a profile has none of its own (default on)
   lastServer?: string; // id of the server joined last, for the one-click button
+  bgMode?: 'landscape' | 'screenshot' | 'file'; // the background of the launcher window
+  bgFile?: string; // the picture or video picked for bgMode 'file'
   skins: SavedSkin[];
   activeSkin: string; // id of the skin in use, '' for the game's default
   profiles: Profile[];
@@ -116,6 +125,7 @@ function defaults(): Config {
     jvmArgs: '',
     showSnapshots: false,
     showOld: false,
+    character: true,
     onLaunch: 'minimize',
     armModel: 'auto',
     skins: [],
@@ -127,6 +137,8 @@ function defaults(): Config {
 }
 
 const COSMETICS_SERVER = 'https://yeee.tailce5b04.ts.net'; // the Rool server: the cosmetics the game shows
+const roolServer = process.env.ROOL_COSMETICS || COSMETICS_SERVER; // the variable is for tests
+const figure = new Figure(roolServer, path.join(app.getPath('userData'), 'figure')); // the character on the home page
 let config: Config = defaults();
 function loadConfig() {
   try {
@@ -182,6 +194,7 @@ const launcher = new Launcher(root, {
             saveConfig();
             send('config', config);
             send('notice', 'Your name is now ' + name);
+            void ownName();
           }
         }
       } catch {
@@ -257,6 +270,13 @@ function createWindow() {
           await w.webContents.executeJavaScript(`[...document.querySelectorAll('#page-mods .seg button')].find((b) => b.textContent.startsWith('Installed')).click()`);
           await wait(1500);
           fs.writeFileSync(path.join(shots, 'mods-installed.png'), (await w.webContents.capturePage()).toPNG());
+        }
+        if (page === 'settings') {
+          for (const tab of ['Background', 'Memory', 'Java', 'Launcher']) {
+            await w.webContents.executeJavaScript(`[...document.querySelectorAll('.set-tabs button')].find((b) => b.textContent === '${tab}').click()`);
+            await wait(1200);
+            fs.writeFileSync(path.join(shots, 'settings-' + tab.toLowerCase() + '.png'), (await w.webContents.capturePage()).toPNG());
+          }
         }
         if (page === 'resources' || page === 'shaders') {
           await w.webContents.executeJavaScript(`[...document.querySelectorAll('#page-${page} .seg button')].find((b) => b.textContent === 'Browse').click()`);
@@ -339,7 +359,24 @@ function autoRam(): number {
   return Math.floor(mb / 256) * 256;
 }
 
-async function startGame(profileId: string, join?: string) {
+let theAccount: Account | null = null;
+/** The player's Rool account. Windows can only lock and open its secret once the app is ready, so it is read late. */
+function account(): Account {
+  const box = safeStorage.isEncryptionAvailable() ? { lock: (s: string) => safeStorage.encryptString(s), open: (b: Buffer) => safeStorage.decryptString(b) } : null;
+  return (theAccount ??= new Account(app.getPath('userData'), box, roolServer));
+}
+
+/** Makes the nickname this player's own, if nobody has it yet, and tells the window how it went. */
+async function ownName(): Promise<NameInfo> {
+  const name = config.username;
+  const info = await account().claim(name);
+  if (name === config.username) send('account', { ...accountView(), ...info });
+  return info;
+}
+const accountView = () => ({ name: config.username, locked: account().locked, saved: config.codeSaved === account().id() });
+
+async function startGame(profileId: string, join?: string, world?: string) {
+  if (trials) throw new Error('The search for the broken mod is still running');
   const profile = profileById(profileId);
   if (!validName(config.username)) throw new Error('Set a valid username in Settings first');
   const versionId = await resolveVersionId(profile);
@@ -356,13 +393,15 @@ async function startGame(profileId: string, join?: string) {
     versionId,
     gameDir: instanceDir(profile.id),
     username: config.username,
+    env: profile.roolClient ? { ROOL_TICKET: account().ticket() } : undefined, // lets the game change what this nickname wears
     ramMin: Math.min(config.ramMin, ramMax),
     ramMax,
     javaPath: profile.javaPath || config.javaPath,
-    jvmArgs: [config.jvmArgs, profile.roolClient ? `-Drool.cosmetics=${COSMETICS_SERVER}` : ''].filter(Boolean).join(' '),
+    jvmArgs: [config.jvmArgs, profile.roolClient ? `-Drool.cosmetics=${roolServer}` : ''].filter(Boolean).join(' '),
     loader: profile.loader,
     loaderVersion: profile.loaderVersion,
     join,
+    world,
     beforeLaunch: async ({ clientJar }) => {
       const synced = await syncRoolClient({ gameDir: instanceDir(profile.id), enabled: !!profile.roolClient, mc: versionId, loader: profile.loader, performance: profile.bundles?.performance ?? config.performanceBundle !== false, quality: profile.bundles?.quality ?? config.qualityBundle !== false, visuals: profile.bundles?.visual ?? config.visualBundle !== false, utility: profile.bundles?.utility ?? config.utilityBundle !== false, crash: profile.bundles?.crash ?? config.crashBundle !== false });
       if (synced === 'updated') send('notice', 'Rool Client was updated to the newest version');
@@ -370,6 +409,48 @@ async function startGame(profileId: string, join?: string) {
       await applySkin({ skinFile: config.activeSkin && fs.existsSync(skinPath(config.activeSkin)) ? skinPath(config.activeSkin) : null, gameDir: instanceDir(profile.id), clientJar, mcVersion: versionId });
     },
   });
+}
+
+const opensWorlds = (version: string) => !/^1\.(\d|1\d)(\.|$)/.test(version) && !/^(b|a|rd|c|inf)/.test(version);
+
+/** The search for the mod that breaks the game, while it runs. */
+let trials: Trials | null = null;
+
+async function findCulprit(a: { profileId: string; world: boolean; suspects?: string[] }) {
+  if (trials || launcher.status !== 'idle') throw new Error('Close the game first');
+  const profile = profileById(a.profileId);
+  if (profile.loader !== 'fabric') throw new Error('This works for Fabric profiles only');
+  const dir = instanceDir(profile.id);
+  const versionId = await resolveVersionId(profile);
+  const world = a.world && opensWorlds(profile.version) ? await lastWorld(dir) : null;
+  if (a.world && !world) throw new Error('This profile has no world to try');
+  const ramMax = profile.ramMax ?? (config.ramAuto !== false ? autoRam() : config.ramMax);
+  const run = new Trials(root, path.join(root, 'mod-check'), dir, {
+    versionId, username: config.username, ramMin: Math.min(config.ramMin, ramMax), ramMax,
+    javaPath: profile.javaPath || config.javaPath, jvmArgs: config.jvmArgs, loader: profile.loader, loaderVersion: profile.loaderVersion,
+  }, world);
+  trials = run;
+  try {
+    send('hunt', { starts: 0, label: 'Copying the profile' });
+    const mods = await readMods(path.join(dir, 'mods'));
+    if (!mods.length) throw new Error('This profile has no mods');
+    await run.prepare();
+    let starts = 0;
+    const found = await hunt(mods, (a.suspects ?? []).map(String), (some, left) => {
+      send('hunt', { starts: ++starts, about: Math.max(starts, startsFor(mods.length)), left, on: some.length, all: mods.length });
+      return run.run(some);
+    });
+    return {
+      ...found, starts,
+      culprits: found.culprits.map((group) => group.map((m) => ({ id: m.id, name: m.name, file: m.file, also: [...withUsers([m], mods)].filter((x) => x !== m).map((x) => ({ name: x.name, file: x.file })) }))),
+    };
+  } catch (e) {
+    if (e instanceof Stopped) return null;
+    throw e;
+  } finally {
+    await run.clean();
+    trials = null;
+  }
 }
 
 async function modContext(profileId: string) {
@@ -397,7 +478,9 @@ function registerIpc() {
   ipcMain.handle('config:set', (_e, patch: Partial<Config>) => {
     if (patch.username !== undefined && !validName(patch.username)) throw new Error('Username must be 3-16 letters, numbers or underscores');
     const { profiles: _p, servers: _v, selected: _s, skins: _k, activeSkin: _a, ...rest } = patch;
+    const renamed = rest.username !== undefined && rest.username !== config.username;
     config = { ...config, ...rest };
+    if (renamed) void ownName();
     if (patch.selected && config.profiles.some((p) => p.id === patch.selected)) config.selected = patch.selected;
     saveConfig();
     return config;
@@ -456,6 +539,18 @@ function registerIpc() {
 
   /* ---- game ---- */
   ipcMain.handle('play', (_e, id: string) => startGame(id));
+  ipcMain.handle('figure:outfit', () => figure.outfit(config.username));
+  ipcMain.handle('figure:emote', (_e, id: string) => figure.emote(String(id)));
+  // The game can open a world by itself since 1.20.
+  ipcMain.handle('play:last-world', async (_e, id: string) => {
+    const p = profileById(id);
+    return opensWorlds(p.version) ? lastWorld(instanceDir(p.id)) : null;
+  });
+  ipcMain.handle('play:world', async (_e, a: { id: string; world: string }) => {
+    const saves = path.join(instanceDir(profileById(a.id).id), 'saves');
+    if (!fs.existsSync(path.join(childPath(saves, a.world), 'level.dat'))) throw new Error('That world is not there any more');
+    return startGame(a.id, undefined, a.world);
+  });
   ipcMain.handle('join', (_e, serverId: string) => {
     const s = config.servers.find((x) => x.id === serverId);
     if (!s) throw new Error('Server not found');
@@ -471,6 +566,32 @@ function registerIpc() {
     fs.mkdirSync(instanceDir(id), { recursive: true });
     return shell.openPath(instanceDir(id));
   });
+  const BG_VIDEO = ['mp4', 'webm'];
+  ipcMain.handle('bg:pick', async () => {
+    const r = await dialog.showOpenDialog(win!, { title: 'Pick a background picture or video', properties: ['openFile'], filters: [{ name: 'Pictures and videos', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', ...BG_VIDEO] }] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    config.bgFile = r.filePaths[0];
+    config.bgMode = 'file';
+    saveConfig();
+    return config;
+  });
+  // Wallpaper Engine's videos. The window gets names and pictures; what it picks is looked up here again by its number.
+  const wallpapers = async () => { const steam = await steamFolder(); return steam ? listWallpapers(steam) : []; };
+  ipcMain.handle('bg:wallpapers', async () => (await wallpapers()).map((w) => ({ id: w.id, title: w.title, preview: w.preview && pathToFileURL(w.preview).href, on: w.file === config.bgFile })));
+  ipcMain.handle('bg:wallpaper', async (_e, id: string) => {
+    const w = (await wallpapers()).find((x) => x.id === id);
+    if (!w) throw new Error('This wallpaper is not on the computer any more');
+    config.bgFile = w.file;
+    config.bgMode = 'file';
+    saveConfig();
+    return config;
+  });
+  ipcMain.handle('bg:file', () => {
+    const file = config.bgFile;
+    if (!file || !fs.existsSync(file)) return null;
+    return { url: pathToFileURL(file).href, video: BG_VIDEO.includes(path.extname(file).slice(1).toLowerCase()) };
+  });
+
   ipcMain.handle('pick-java', async () => {
     const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], title: 'Select Java executable' });
     return r.canceled ? null : r.filePaths[0];
@@ -961,9 +1082,16 @@ function registerIpc() {
   /* ---- updates ---- */
   // Packaged builds on Windows and Linux update themselves from the GitHub release. macOS builds are unsigned, which blocks that, so they open the release page.
   const canSelfUpdate = app.isPackaged && process.platform !== 'darwin';
-  autoUpdater.autoDownload = false;
-  autoUpdater.autoInstallOnAppQuit = false;
-  autoUpdater.on('download-progress', (p) => send('update-progress', Math.round(p.percent)));
+  // Loaded only when an update is installed: it is heavy, and the window should not wait for it.
+  let loaded: AppUpdater | undefined;
+  const updater = () => {
+    if (loaded) return loaded;
+    loaded = (require('electron-updater') as typeof import('electron-updater')).autoUpdater;
+    loaded.autoDownload = false;
+    loaded.autoInstallOnAppQuit = false;
+    loaded.on('download-progress', (p) => send('update-progress', Math.round(p.percent)));
+    return loaded;
+  };
   let updateUrl: string | undefined;
   let installing = false;
   ipcMain.handle('update:check', async () => {
@@ -979,6 +1107,7 @@ function registerIpc() {
     if (installing) return 'busy';
     installing = true;
     try {
+      const autoUpdater = updater();
       const found = await autoUpdater.checkForUpdates();
       if (!found?.isUpdateAvailable) throw new Error('This release has no installer for your system yet');
       await autoUpdater.downloadUpdate();
@@ -991,6 +1120,43 @@ function registerIpc() {
   ipcMain.handle('open:url', (_e, url: string) => {
     if (!/^https:\/\//.test(String(url))) throw new Error('Only secure links can be opened');
     return shell.openExternal(String(url));
+  });
+
+  /* ---- the Rool account ---- */
+  ipcMain.handle('account:get', async () => ({ ...accountView(), ...(await ownName()) }));
+  ipcMain.handle('account:code', () => account().code());
+  ipcMain.handle('account:copy', () => { clipboard.writeText(account().code()); });
+  ipcMain.handle('account:save', async () => {
+    const r = await dialog.showSaveDialog(win!, { title: 'Save the recovery code', defaultPath: `Rool recovery code (${config.username}).txt`, filters: [{ name: 'Text', extensions: ['txt'] }] });
+    if (r.canceled || !r.filePath) return false;
+    await fsp.writeFile(r.filePath, `Rool Launcher recovery code for ${config.username}\r\n\r\n${account().code()}\r\n\r\nWhoever has this code owns the nickname. Do not show it to anybody.\r\n`);
+    return true;
+  });
+  ipcMain.handle('account:saved', () => { config.codeSaved = account().id(); saveConfig(); });
+  ipcMain.handle('account:restore', async (_e, code: string) => {
+    account().restore(String(code));
+    config.codeSaved = account().id(); // whoever types the code has it
+    saveConfig();
+    const info = await ownName();
+    return { ...accountView(), ...info };
+  });
+  ipcMain.handle('account:release', async (_e, name: string) => ({ ...accountView(), ...(await account().release(String(name))) }));
+
+  /* ---- the search for the broken mod ---- */
+  ipcMain.handle('hunt:start', (_e, a: { profileId: string; world: boolean; suspects?: string[] }) => findCulprit(a));
+  ipcMain.handle('hunt:stop', () => trials?.stop());
+  ipcMain.handle('hunt:off', async (_e, a: { profileId: string; files: string[] }) => {
+    const c = await modContext(a.profileId);
+    for (const file of a.files) {
+      if (file === CLIENT_JAR_NAME) {
+        // the launcher puts this one in place itself, so it is turned off in the profile
+        profileById(a.profileId).roolClient = false;
+        saveConfig();
+        continue;
+      }
+      const f = safeModPath(c.modsDir, String(file));
+      if (!f.endsWith('.disabled') && fs.existsSync(f)) await fsp.rename(f, f + '.disabled');
+    }
   });
 
   /* ---- mods ---- */
@@ -1092,4 +1258,5 @@ else {
     createWindow();
   });
   app.on('window-all-closed', () => app.quit());
+  app.on('before-quit', () => trials?.stop());
 }

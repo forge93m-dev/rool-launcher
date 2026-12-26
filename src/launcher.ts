@@ -34,7 +34,9 @@ export interface LaunchOptions {
   jvmArgs: string;
   loader?: string;
   join?: string; // host[:port] to connect to on start
+  world?: string; // folder name of the world to open on start
   loaderVersion?: string; // pin an exact Fabric/Forge/NeoForge version (modpacks)
+  env?: Record<string, string>; // for what must not stand on the command line, which ends up in logs
   beforeLaunch?: (ctx: { clientJar: string; versionId: string }) => Promise<void>;
 }
 
@@ -169,11 +171,15 @@ export class Launcher {
     throw lastErr;
   }
 
+  private manifestAt = 0;
+
   async getManifest(): Promise<Json> {
     const cache = this.p('version_manifest.json');
+    if (this.manifestCache && Date.now() - this.manifestAt < 10 * 60_000) return this.manifestCache;
     try {
       const m = await this.fetchJson(MANIFEST_URL, 8000);
       this.manifestCache = m;
+      this.manifestAt = Date.now();
       await fsp.mkdir(this.root, { recursive: true });
       await fsp.writeFile(cache, JSON.stringify(m));
       return m;
@@ -420,15 +426,32 @@ export class Launcher {
     return fs.existsSync(dir) ? fs.readdirSync(dir).filter(test).sort().pop() : undefined;
   }
 
+  /** The newest stable Fabric Loader for a version. Asked once in six hours, so that starting the game does not wait for it. */
+  private async newestFabric(mc: string): Promise<string> {
+    const file = this.p('fabric-newest.json');
+    let known: Record<string, { ver: string; at: number }> = {};
+    try {
+      known = JSON.parse(await fsp.readFile(file, 'utf8'));
+    } catch {
+      /* none yet */
+    }
+    const had = known[mc];
+    if (had && Date.now() - had.at < 6 * 3600_000) return had.ver;
+    const list = await this.fetchJson(`https://meta.fabricmc.net/v2/versions/loader/${mc}`);
+    const pick = list.find((x: Json) => x.loader.stable) ?? list[0];
+    if (!pick) throw new Error(`Fabric does not support Minecraft ${mc}`);
+    known[mc] = { ver: pick.loader.version as string, at: Date.now() };
+    await fsp.mkdir(this.root, { recursive: true });
+    await fsp.writeFile(file, JSON.stringify(known)).catch(() => undefined);
+    return known[mc].ver;
+  }
+
   private async fabricProfile(mc: string, pinned?: string): Promise<Json> {
     let fid: string;
     try {
       let ver = pinned;
       if (!ver) {
-        const list = await this.fetchJson(`https://meta.fabricmc.net/v2/versions/loader/${mc}`);
-        const pick = list.find((x: Json) => x.loader.stable) ?? list[0];
-        if (!pick) throw new Error(`Fabric does not support Minecraft ${mc}`);
-        ver = pick.loader.version as string;
+        ver = await this.newestFabric(mc);
       }
       fid = `fabric-loader-${ver}-${mc}`;
       const file = this.p('versions', fid, `${fid}.json`);
@@ -607,9 +630,11 @@ export class Launcher {
     // assets
     const aIdx = v.assetIndex;
     const idxFile = path.join(assetsDir, 'indexes', `${aIdx.id}.json`);
-    await this.downloadOne({ url: aIdx.url, dest: idxFile, sha1: aIdx.sha1 }, null).catch(async (e) => {
-      if (e instanceof Cancelled || !fs.existsSync(idxFile)) throw e;
-    });
+    if (!aIdx.sha1 || (await sha1File(idxFile).catch(() => '')) !== aIdx.sha1) {
+      await this.downloadOne({ url: aIdx.url, dest: idxFile, sha1: aIdx.sha1 }, null).catch(async (e) => {
+        if (e instanceof Cancelled || !fs.existsSync(idxFile)) throw e;
+      });
+    }
     const index: Json = JSON.parse(await fsp.readFile(idxFile, 'utf8'));
     const objects: [string, Json][] = Object.entries(index.objects ?? {});
     const uniqueHashes = new Map<string, number>();
@@ -714,6 +739,7 @@ export class Launcher {
       jvm = [sub('-Djava.library.path=${natives_directory}'), '-cp', sub('${classpath}')];
       game = splitArgs(sub(v.minecraftArguments ?? ''));
     }
+    if (o.world && JSON.stringify(v.arguments?.game ?? '').includes('quickPlaySingleplayer')) game.push('--quickPlaySingleplayer', o.world);
     if (o.join) {
       const i = o.join.lastIndexOf(':');
       const host = i > 0 ? o.join.slice(0, i) : o.join;
@@ -730,7 +756,7 @@ export class Launcher {
     /* ---- spawn ---- */
     this.hooks.progress({ phase: 'launch', label: 'Starting Minecraft', pct: -1 });
     this.hooks.log(`[launcher] ${javaBin} ${args.map((a) => (a.includes(' ') ? `"${a}"` : a)).join(' ').slice(0, 400)}...`);
-    const child = spawn(javaBin, args, { cwd: o.gameDir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(javaBin, args, { cwd: o.gameDir, env: { ...process.env, ...o.env }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     this.child = child;
 
     await new Promise<void>((resolve, reject) => {

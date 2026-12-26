@@ -27,6 +27,14 @@ public abstract class AvatarRendererMixin {
 	private void roolclient$name(Avatar entity, AvatarRenderState state, float partialTick, CallbackInfo ci) {
 		if (state instanceof CosmeticNamed named) {
 			named.roolclient$setName(entity instanceof AbstractClientPlayer player ? player.getGameProfile().name() : null);
+			if (dev.rool.client.EmoteStore.emoteOf(named.roolclient$name()) != null) {
+				// armour, held things and the cape follow the ordinary body, which is not drawn while dancing
+				state.headEquipment = state.chestEquipment = state.legsEquipment = state.feetEquipment = net.minecraft.world.item.ItemStack.EMPTY;
+				state.rightHandItemState.clear();
+				state.leftHandItemState.clear();
+				state.heldOnHead.clear();
+				state.showCape = false;
+			}
 		}
 	}
 }

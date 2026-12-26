@@ -273,7 +273,7 @@ public class RoolHudEditorScreen extends Screen {
 		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			for (Button b : buttons) {
 				if (b.contains(mx, my)) {
-					this.minecraft.getSoundManager().play(Compat.click());
+					UiSound.click();
 					b.action.run();
 					return true;
 				}

@@ -1,7 +1,7 @@
 // Rool cosmetics server. Stores which cosmetic each player wears and serves the cosmetic textures.
 // No dependencies: run it with `node index.js` (Node 18 or newer).
-// There are no accounts: whoever asks can set what a name wears. That is fine for a group of friends; the
-// server only stores names and cosmetic ids, nothing private.
+// A nickname can be owned (accounts.js): then only its owner's launcher and game may change it. A name nobody owns
+// can be changed by anybody, as launchers from before accounts expect.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -34,13 +34,86 @@ const ITEMS = [
   { id: 'forest', name: 'Forest', type: 'cape', a: [34, 110, 60], b: [120, 180, 80], pattern: 'stripes' },
   { id: 'prism', name: 'Prism', type: 'cape', pattern: 'prism', frames: 12, frameMs: 90 },
   { id: 'tide', name: 'Tide', type: 'cape', a: [20, 60, 140], b: [90, 220, 235], pattern: 'tide', frames: 12, frameMs: 110 },
-  { id: 'angel', name: 'Angel wings', type: 'wings', a: [250, 250, 255], b: [150, 190, 255], pattern: 'feathers' },
-  { id: 'inferno', name: 'Inferno wings', type: 'wings', a: [255, 90, 40], b: [255, 210, 90], pattern: 'feathers' },
-  { id: 'void', name: 'Void wings', type: 'wings', a: [30, 12, 60], b: [170, 80, 255], pattern: 'feathers' },
-  { id: 'tophat', name: 'Top hat', type: 'hat', a: [28, 28, 34], b: [220, 50, 60], pattern: 'hat' },
-  { id: 'gentleman', name: 'Gold top hat', type: 'hat', a: [235, 235, 240], b: [240, 190, 60], pattern: 'hat' },
-  { id: 'emerald', name: 'Emerald hat', type: 'hat', a: [20, 120, 70], b: [120, 240, 170], pattern: 'hat' },
+  { id: 'creeper', name: 'Creeper', type: 'cape', pattern: 'art', art: 'creeper' },
+  { id: 'heart', name: 'Heart', type: 'cape', pattern: 'art', art: 'heart' },
+  { id: 'rool', name: 'Rool', type: 'cape', pattern: 'art', art: 'rool' },
+  { id: 'sunset', name: 'Sunset', type: 'cape', pattern: 'art', art: 'sunset' },
+  { id: 'moon', name: 'Moonlight', type: 'cape', pattern: 'art', art: 'moon' },
+  { id: 'sakura', name: 'Sakura', type: 'cape', pattern: 'art', art: 'sakura', frames: 16, frameMs: 130 },
+  { id: 'galaxy', name: 'Galaxy', type: 'cape', pattern: 'art', art: 'galaxy', frames: 12, frameMs: 120 },
+  { id: 'lava', name: 'Lava', type: 'cape', pattern: 'art', art: 'lava', frames: 16, frameMs: 100 },
+  { id: 'matrix', name: 'Matrix', type: 'cape', pattern: 'art', art: 'matrix', frames: 16, frameMs: 80 },
+  { id: 'snowfall', name: 'Snowfall', type: 'cape', pattern: 'art', art: 'snowfall', frames: 16, frameMs: 130 },
 ];
+
+// Pictures drawn on the 10x16 face of a cape that is seen from behind. Column 0 is plain background in every
+// design, so it also fills the rest of the sheet (the sides and the elytra).
+const sprite = (rows, x, y, x0, y0) => (rows[y - y0] || '')[x - x0] || '.';
+const hash = (x, y) => ((x * 73 + y * 151 + x * y * 37) % 97 + 97) % 97;
+const ART = {
+  creeper(x, y) {
+    const face = ['##....##', '##....##', '...##...', '..####..', '..####..', '..#..#..'];
+    if (sprite(face, x, y, 1, 5) === '#') return [16, 24, 16];
+    return [[86, 176, 70], [70, 150, 58], [104, 196, 84]][hash(x >> 1, y >> 1) % 3];
+  },
+  heart(x, y) {
+    const rows = ['.oo..oo.', 'owrooro.', 'orrrrrro', 'orrrrrro', '.orrrro.', '..orro..', '...oo...'];
+    const c = sprite(rows, x, y, 1, 4);
+    return { o: [90, 10, 30], r: [232, 44, 78], w: [255, 190, 200] }[c] || mixc([52, 24, 48], [24, 12, 28], y / 15);
+  },
+  rool(x, y) {
+    const rows = ['######..', '##...##.', '##...##.', '######..', '##.##...', '##..##..', '##...##.'];
+    if (sprite(rows, x, y, 2, 4) === '#') return mixc([20, 232, 180], [30, 200, 240], (y - 4) / 6);
+    if (sprite(rows, x, y, 2, 5) === '#') return [6, 40, 40];
+    return mixc([20, 30, 44], [8, 12, 22], y / 15);
+  },
+  sunset(x, y) {
+    if (y >= 12) return x > 0 && (x + y * 3) % 7 < 2 ? [255, 170, 90] : mixc([60, 40, 100], [24, 18, 60], (y - 12) / 3);
+    const d = Math.hypot(x - 5, y - 11);
+    if (d < 4) return mixc([255, 240, 150], [255, 140, 60], (y - 7) / 4);
+    return mixc([64, 36, 110], [255, 110, 90], y / 11);
+  },
+  moon(x, y) {
+    const mountain = 12 - Math.max(0, 4 - Math.abs(x - 3)) + (x > 6 ? Math.abs(x - 8) - 1 : 0);
+    if (y >= mountain) return y === mountain ? [210, 224, 250] : [22, 30, 58];
+    if (sprite(['..##', '.##.', '##..', '##..', '###.', '.###'], x, y, 5, 1) === '#') return [250, 246, 214];
+    if (x > 0 && hash(x, y) < 6) return [220, 230, 255];
+    return mixc([16, 22, 56], [52, 72, 132], y / 15);
+  },
+  sakura(x, y, phase) {
+    const petals = [[2, 0], [7, 5], [4, 10], [9, 13], [6, 2]];
+    for (const [px, py] of petals) {
+      const fy = (py + Math.round(phase * 16)) % 16;
+      const fx = 1 + ((px - 1 + Math.round(Math.sin((phase + px / 7) * Math.PI * 2)) + 9) % 9);
+      if (y === fy && x === fx) return [255, 244, 248];
+      if ((y === fy && x === fx + 1) || (y === (fy + 1) % 16 && x === fx)) return [244, 140, 180];
+    }
+    return mixc([86, 42, 76], [190, 92, 134], y / 15);
+  },
+  galaxy(x, y, phase) {
+    const swirl = 0.5 + 0.5 * Math.sin((x + y * 0.7) / 2.4 + Math.sin(y / 3));
+    const base = mixc([14, 10, 40], [132, 52, 170], swirl * swirl);
+    if (x === 0 || hash(x, y) >= 12) return base;
+    return mixc(base, [255, 255, 255], 0.5 + 0.5 * Math.sin((phase + hash(y, x) / 97) * Math.PI * 2));
+  },
+  lava(x, y, phase) {
+    const a = phase * Math.PI * 2;
+    const h = 0.5 + 0.25 * Math.sin(x * 0.9 + a) + 0.25 * Math.sin(y * 0.8 - a + x * 0.4);
+    return h > 0.55 ? mixc([255, 110, 20], [255, 226, 80], (h - 0.55) / 0.45) : mixc([70, 12, 8], [200, 40, 10], h / 0.55);
+  },
+  matrix(x, y, phase) {
+    const head = (hash(x, 3) + Math.round(phase * 16)) % 16;
+    const tail = (head - y + 16) % 16;
+    if (x === 0 || x === 9 || tail > 7) return [6, 16, 10];
+    return tail === 0 ? [214, 255, 224] : mixc([40, 240, 100], [8, 40, 20], tail / 7);
+  },
+  snowfall(x, y, phase) {
+    if (y >= 13 + (x % 4 === 1 ? 0 : 1)) return [236, 242, 252];
+    const fall = (y - Math.round(phase * 16) + hash(x, 5) + 32) % 16;
+    if (x > 0 && (fall === 0 || (fall === 8 && x % 3 === 0))) return [255, 255, 255];
+    return mixc([36, 58, 104], [116, 150, 200], y / 15);
+  },
+};
 
 function crc32(buf) {
   let crc = ~0;
@@ -102,6 +175,11 @@ function paint(c, x, y, frame = 0, frames = 1) {
       const band = y >= 20 && y <= 21;
       return shade(band ? c.b : c.a, y < 11 ? 0.85 : 1);
     }
+    case 'art': {
+      const py = Math.min(15, Math.max(0, y - 1));
+      const px = y >= 1 && y <= 16 && x >= 1 && x <= 10 ? x - 1 : y >= 1 && y <= 16 && x >= 12 && x <= 21 ? x - 12 : 0;
+      return shade(ART[c.art](px, py, phase));
+    }
     default: return shade(mixc(c.a, c.b, t), edge);
   }
 }
@@ -124,6 +202,7 @@ const builtIn = ITEMS.map(({ id, name, type, frames, frameMs }) => ({ id, name, 
 /* ------------------------------------------------ models made in Blockbench */
 
 const { scan: scanModels } = require('./models');
+const emotes = require('./emotes')(DATA_DIR);
 const MODEL_DIR = path.join(DATA_DIR, 'models');
 fs.mkdirSync(MODEL_DIR, { recursive: true });
 let modelItems = new Map(); // id -> {name, type, model}
@@ -188,6 +267,8 @@ function save() {
   }, 200);
 }
 
+const accounts = require('./accounts')(DATA_DIR);
+
 const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
 const validName = (n) => typeof n === 'string' && /^[A-Za-z0-9_]{3,16}$/.test(n);
 
@@ -216,7 +297,7 @@ setInterval(() => hits.clear(), 60 * 60 * 1000).unref();
 
 function send(res, status, body, type = 'application/json') {
   const data = type === 'application/json' ? JSON.stringify(body) : body;
-  res.writeHead(status, { 'Content-Type': type, 'Content-Length': Buffer.byteLength(data), 'Cache-Control': type === 'image/png' ? 'public, max-age=300' : 'no-store' });
+  res.writeHead(status, { 'Content-Type': type, 'Content-Length': Buffer.byteLength(data), 'Cache-Control': type === 'image/png' || type === 'audio/wav' ? 'public, max-age=300' : 'no-store' });
   res.end(data);
 }
 
@@ -248,6 +329,9 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (limited(ip, 'all', 300, 60_000)) return send(res, 429, { error: 'Too many requests' });
+    const key = req.headers['x-rool-ticket'] ? accounts.keyOf(req.headers['x-rool-ticket']) : null;
+    const allowNew = () => !limited(ip, 'claim', 10, 24 * 60 * 60_000);
+    const TAKEN = { error: 'This nickname belongs to another player', code: 'taken' };
 
     if (req.method === 'GET' && url.pathname === '/v1/catalog') return send(res, 200, fullCatalog());
 
@@ -256,6 +340,26 @@ const server = http.createServer(async (req, res) => {
       refreshModels();
       const m = modelItems.get(modelMatch[1]);
       return m ? send(res, 200, m.model) : send(res, 404, { error: 'Unknown model' });
+    }
+
+    if (req.method === 'GET' && url.pathname === '/v1/emotes') return send(res, 200, emotes.list());
+
+    const emoteMatch = /^\/v1\/emote\/([a-z0-9_-]+)\.json$/.exec(url.pathname);
+    if (req.method === 'GET' && emoteMatch) {
+      const data = emotes.file(emoteMatch[1]);
+      return data ? send(res, 200, data, 'application/octet-stream') : send(res, 404, { error: 'Unknown emote' });
+    }
+
+    if (req.method === 'GET' && url.pathname === '/v1/dancing') {
+      return send(res, 200, emotes.who((url.searchParams.get('names') || '').split(',').filter(validName).slice(0, 60)));
+    }
+
+    if (req.method === 'PUT' && url.pathname === '/v1/dance') {
+      const body = await readJson(req);
+      if (!validName(body.name)) return send(res, 400, { error: 'Invalid name' });
+      if (!accounts.may(body.name, key, allowNew)) return send(res, 403, TAKEN);
+      if (body.with !== undefined && !validName(body.with)) return send(res, 400, { error: 'Invalid name' });
+      return emotes.set(body.name, body.id, body.with) ? send(res, 200, { ok: true }) : send(res, 400, { error: 'Unknown emote' });
     }
 
     // What the launcher and the client check to see whether a newer version exists. The owner edits data/updates.json.
@@ -279,18 +383,39 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, out);
     }
 
+    // The owner of a nickname. /v1/account says how things stand, claim makes a free name one's own, release gives it up.
+    if (url.pathname === '/v1/account' && req.method === 'GET') {
+      if (!key) return send(res, 401, { error: 'Not signed in', code: 'ticket' });
+      const name = url.searchParams.get('name') || '';
+      const names = accounts.namesOf(key);
+      const state = !validName(name) ? null : names.some((n) => n.toLowerCase() === name.toLowerCase()) ? 'mine' : accounts.owned(name) ? 'taken' : 'free';
+      return send(res, 200, { state, names });
+    }
+    if (req.method === 'POST' && (url.pathname === '/v1/claim' || url.pathname === '/v1/release')) {
+      if (!key) return send(res, 401, { error: 'Not signed in', code: 'ticket' });
+      if (limited(ip, 'account', 60, 60_000)) return send(res, 429, { error: 'Slow down a little' });
+      const body = await readJson(req);
+      if (!validName(body.name)) return send(res, 400, { error: 'Invalid name' });
+      if (url.pathname === '/v1/claim') return send(res, 200, { state: accounts.claim(body.name, key, allowNew), names: accounts.namesOf(key) });
+      if (!accounts.release(body.name, key)) return send(res, 403, TAKEN);
+      delete db.players[body.name.toLowerCase()]; // whoever takes the name next starts with nothing on
+      save();
+      return send(res, 200, { state: 'free', names: accounts.namesOf(key) });
+    }
+
     // Sets what a name wears. {name, slot, id} changes one slot (id null takes it off); {name, worn: {cape, wings, hat, extra}}
     // sets everything in one request.
     if (req.method === 'PUT' && url.pathname === '/v1/me') {
       const body = await readJson(req);
       if (!validName(body.name)) return send(res, 400, { error: 'Invalid name' });
       if (limited(ip, 'put', 120, 60_000)) return send(res, 429, { error: 'Slow down a little' });
-      const key = body.name.toLowerCase();
-      let p = db.players[key];
+      if (!accounts.may(body.name, key, allowNew)) return send(res, 403, TAKEN);
+      const low = body.name.toLowerCase();
+      let p = db.players[low];
       if (!p) {
         // A new name; one address cannot create unlimited records.
         if (limited(ip, 'new', 30, 24 * 60 * 60_000)) return send(res, 429, { error: 'Too many new names from this address today' });
-        p = db.players[key] = { name: body.name, worn: {}, updated: Date.now() };
+        p = db.players[low] = { name: body.name, worn: {}, updated: Date.now() };
       }
       const changes = body.worn && typeof body.worn === 'object' ? body.worn : { [body.slot || 'cape']: body.slot ? body.id : body.cosmetic };
       const next = worn(p);
@@ -312,7 +437,7 @@ const server = http.createServer(async (req, res) => {
       const want = Buffer.from(sha(String(process.env.ADMIN_KEY || 'xnone')));
       if (!process.env.ADMIN_KEY || !crypto.timingSafeEqual(given, want)) return send(res, 401, { error: 'Not allowed' });
       const n = String(url.searchParams.get('name') || '').toLowerCase();
-      const had = !!db.players[n];
+      const had = accounts.free(n) || !!db.players[n];
       delete db.players[n];
       save();
       return send(res, 200, { released: had });

@@ -4,5 +4,6 @@
 	"key.roolclient.menu": "Open Rool Client menu",
 	"key.roolclient.zoom": "Zoom (hold)",
 	"key.roolclient.toggle_sneak": "Toggle sneak",
-	"key.roolclient.freelook": "Freelook (hold)"
+	"key.roolclient.freelook": "Freelook (hold)",
+	"key.roolclient.emotes": "Emotes"
 }

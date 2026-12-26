@@ -50,6 +50,7 @@ const ICON = {
 };
 const LOADER_NAME = { vanilla: 'Vanilla', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge' };
 Object.assign(ICON, {
+  search: '<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>',
   share: '<svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/></svg>',
   download: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>',
   refresh: '<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7"/></svg>',
@@ -191,11 +192,9 @@ function dropdown(options, value, label) {
 /* -------------------------------------------------------------- navigation */
 function go(page) {
   S.page = page;
-  $$('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.page === page));
+  document.body.dataset.page = page;
+  $$('#dock button[data-page]').forEach((b) => b.classList.toggle('active', b.dataset.page === page));
   $$('.page').forEach((p) => p.classList.toggle('active', p.id === 'page-' + page));
-  const active = $(`#nav button[data-page="${page}"]`);
-  const ind = $('#nav-ind');
-  ind.style.transform = `translateY(${active.offsetTop}px)`;
   if (page === 'settings') renderSettings();
   if (page === 'mods') renderMods();
   if (page === 'packs') renderPacks();
@@ -203,9 +202,15 @@ function go(page) {
   if (page === 'resources') renderResources('resourcepack');
   if (page === 'shaders') renderResources('shader');
 }
-$$('#nav button').forEach((b) => { b.title = b.textContent.trim(); });
-$('#nav').addEventListener('click', (e) => { const b = e.target.closest('button[data-page]'); if (b) go(b.dataset.page); });
+$$('#dock button').forEach((b) => { b.title = b.textContent.trim(); });
+$('#dock').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.page) go(b.dataset.page);
+  else if (b.dataset.action === 'skins') openSkinModal();
+});
 $('#user-chip').addEventListener('click', () => go('settings'));
+$('#user-chip').addEventListener('keydown', (e) => { if (e.key === 'Enter') go('settings'); });
 $$('[data-win]').forEach((b) => b.addEventListener('click', () => api.win(b.dataset.win)));
 
 function updateUser() {
@@ -232,6 +237,7 @@ function buildPlay() {
   PLAY.instBtn = h('button', { class: 'btn inst-btn', onClick: (e) => { e.stopPropagation(); PLAY.profiles.classList.toggle('open'); } });
   PLAY.skinBtn = h('button', { class: 'btn', title: 'Change the skin you will have in the game', onClick: openSkinModal });
   PLAY.joinBtn = h('button', { class: 'btn', style: 'display:none', onClick: () => { const sv = S.cfg.servers.find((x) => x.id === S.cfg.lastServer); if (sv) joinServer(sv); } });
+  PLAY.worldBtn = h('button', { class: 'btn', style: 'display:none', onClick: continueWorld });
   PLAY.pLabel = h('b', {}, 'Starting');
   PLAY.pInfo = h('span');
   PLAY.bar = h('div', { class: 'bar' }, h('i'));
@@ -245,15 +251,40 @@ function buildPlay() {
     PLAY.log);
   PLAY.profiles = h('section', { class: 'profiles' });
   PLAY.servers = h('section', { class: 'servers' });
-  PLAY.stage = h('div', { class: 'stage' });
-  root.append(h('div', { class: 'hero' },
-    PLAY.stage,
-    h('div', { class: 'hero-top stagger' }, PLAY.kicker, PLAY.title, PLAY.chips),
-    h('div', { class: 'launch-row' }, PLAY.btn, h('div', { class: 'inst-wrap' }, PLAY.instBtn, PLAY.profiles), PLAY.joinBtn, PLAY.skinBtn),
+  PLAY.stage = h('div', { class: 'home-figure' });
+  root.append(PLAY.stage, h('div', { class: 'home' },
+    h('h1', { class: 'home-logo' }, 'ROOL'),
+    h('div', { class: 'home-sub' }, PLAY.kicker, PLAY.title),
+    PLAY.chips,
+    PLAY.btn,
+    h('div', { class: 'home-row' }, h('div', { class: 'inst-wrap' }, PLAY.instBtn, PLAY.profiles), PLAY.worldBtn, PLAY.joinBtn),
     PLAY.progress, PLAY.console), PLAY.servers);
   document.addEventListener('mousedown', (e) => { if (!PLAY.profiles.contains(e.target) && !PLAY.instBtn.contains(e.target)) PLAY.profiles.classList.remove('open'); });
   renderPlay(false);
-  registerModel(PLAY.stage, 9, true);
+  buildFigure();
+}
+
+/* The player's own character beside the play button: see figure.js. */
+function buildFigure() {
+  const on = S.cfg.character !== false;
+  document.body.classList.toggle('no-figure', !on);
+  if (!on || PLAY.figure) return;
+  const canvas = h('canvas', { 'aria-label': 'Your character' });
+  PLAY.stage.replaceChildren(canvas);
+  try { PLAY.figure = new Figure(canvas, (id) => api.figureEmote(id), REDUCE_MOTION); } catch { document.body.classList.add('no-figure'); return; }
+  figureSkin();
+  figureOutfit();
+}
+function figureSkin() {
+  const img = S.skin || S.defSkin;
+  const pref = S.cfg.armModel || 'auto';
+  if (PLAY.figure && img) PLAY.figure.setSkin(img, pref === 'auto' ? !!S.defSlim : pref === 'slim');
+}
+async function figureOutfit() {
+  if (!PLAY.figure) return;
+  const name = S.cfg.username;
+  const outfit = await api.figureOutfit().catch(() => null);
+  if (outfit && name === S.cfg.username) PLAY.figure.setOutfit(outfit);
 }
 
 function renderPlay(animate = true) {
@@ -286,6 +317,7 @@ function renderPlayButton() {
     PLAY.joinBtn.style.display = last && selected() && S.status === 'idle' ? '' : 'none';
     if (last) { PLAY.joinBtn.title = 'Start the game and join ' + last.address; PLAY.joinBtn.replaceChildren(icon('play'), 'Join ' + last.name); }
   }
+  showLastWorld();
   if (!selected()) {
     PLAY.btn.className = 'play-btn';
     PLAY.btn.replaceChildren(icon('plus'), 'Create profile');
@@ -296,13 +328,36 @@ function renderPlayButton() {
   PLAY.btn.replaceChildren(icon(s === 'idle' ? 'play' : 'stop'), s === 'idle' ? 'Play' : s === 'preparing' ? 'Cancel' : 'Stop game');
   const label = s === 'idle' ? 'Ready to play' : s === 'preparing' ? 'Getting ready' : 'Playing';
   PLAY.kicker.lastChild.textContent = label;
-  PLAY.stage.classList.toggle('walking', s !== 'idle');
 }
+
+// "Continue" starts the game straight in the world played last.
+async function showLastWorld() {
+  if (!PLAY.worldBtn) return;
+  const p = selected();
+  const world = p && S.status === 'idle' ? await api.lastWorld(p.id).catch(() => null) : null;
+  if (selected() !== p) return; // another profile was picked meanwhile
+  PLAY.world = world && S.status === 'idle' ? world : null;
+  PLAY.worldBtn.style.display = PLAY.world ? '' : 'none';
+  if (!PLAY.world) return;
+  PLAY.worldBtn.title = 'Start the game in the world ' + world;
+  PLAY.worldBtn.replaceChildren(icon('play'), h('span', { class: 'world-name' }, 'Continue ' + world));
+}
+
+async function continueWorld() {
+  if (!selected() || !PLAY.world) return;
+  try { PLAY.log.replaceChildren(); await api.playWorld(selected().id, PLAY.world); } catch (e) { toast(cleanErr(e), 'error', 6000); }
+}
+
+// Enter on the home screen starts the game.
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.repeat && S.page === 'play' && S.status === 'idle' && document.activeElement === document.body && !document.querySelector('.scrim')) onPlay();
+});
 
 async function selectProfile(id) {
   if (S.status !== 'idle' || id === S.cfg.selected) return;
   S.cfg = await api.setConfig({ selected: id });
   renderPlay();
+  if (S.cfg.bgMode === 'screenshot') Background.apply(S.cfg);
 }
 
 async function onPlay() {
@@ -348,6 +403,11 @@ function onProgress(p) {
 function onStatus(s, info) {
   const was = S.status;
   S.status = s;
+  if (PLAY.figure) {
+    Background.rest(s === 'running');
+    PLAY.figure.setMood({ preparing: 'dance', running: 'playing' }[s] || 'idle');
+    if (s === 'idle' && was === 'running') figureOutfit(); // it may have been changed in the game
+  }
   renderPlayButton();
   renderServers();
   if (s === 'running') setTimeout(() => S.status !== 'preparing' && PLAY.progress.classList.remove('show'), 600);
@@ -399,13 +459,15 @@ function renderProfiles() {
   if (!S.versions) loadVersions().then(() => renderProfiles()).catch(() => {});
 }
 
-function openModal(content) {
+function openModal(content, onClose) {
   const scrim = h('div', { class: 'scrim' }, content);
   const before = document.activeElement;
   content.setAttribute('role', 'dialog');
   content.setAttribute('aria-modal', 'true');
   const close = () => {
+    if (scrim.classList.contains('out')) return;
     scrim.classList.add('out');
+    if (onClose) onClose();
     setTimeout(() => scrim.remove(), 200);
     document.removeEventListener('keydown', onKey);
     if (before && before.isConnected && before.focus) before.focus({ preventScroll: true });
@@ -850,7 +912,8 @@ async function renderMods() {
   const tabs = h('div', { class: 'seg', style: 'max-width:400px' });
   const search = h('input', { class: 'input', placeholder: `Search ${LOADER_NAME[ctx.loader]} mods…`, value: MODS.query, spellcheck: 'false' });
   const updAll = h('button', { class: 'btn primary', style: 'display:none', onClick: () => updateAll() });
-  const bar = h('div', { class: 'mods-bar' }, tabs, search, updAll, h('button', { class: 'btn', onClick: () => api.modsFolder(p.id) }, icon('folder'), 'Open folder'));
+  const bar = h('div', { class: 'mods-bar' }, tabs, search, updAll, ctx.loader === 'fabric' ? h('button', { class: 'btn', title: 'The launcher finds the mod that breaks the game', onClick: () => huntModal(p) }, 'Game breaks?') : null,
+    h('button', { class: 'btn', onClick: () => api.modsFolder(p.id) }, icon('folder'), 'Open folder'));
   root.replaceChildren(head, bar, list);
 
   const drawTabs = () => {
@@ -927,16 +990,19 @@ async function renderMods() {
     drawTabs();
     if (MODS.tab === 'installed') drawList();
   }
-  async function updateMod(file) {
+  async function updateMod(file, more) {
     const u = MODS.updates[file];
-    if (!u) return;
+    if (!u || MODS.updating.has(file)) return;
     MODS.updating.add(file); drawList();
     try { await api.modsUpdate(p.id, u); delete MODS.updates[file]; toast(`Updated to ${u.version}`); } catch (e) { toast(cleanErr(e), 'error', 7000); }
     MODS.updating.delete(file);
-    await loadInstalled(true);
+    if (more) drawList(); else await loadInstalled(true);
   }
   async function updateAll() {
-    for (const file of Object.keys(MODS.updates)) await updateMod(file);
+    const queue = Object.keys(MODS.updates);
+    const worker = async () => { for (let f = queue.shift(); f; f = queue.shift()) await updateMod(f, true); };
+    await Promise.all([worker(), worker(), worker(), worker(), worker()]);
+    await loadInstalled(true);
   }
   async function loadInstalled(silent) {
     try { MODS.installed = await api.modsList(p.id); } catch (e) { MODS.installed = []; if (!silent) toast(cleanErr(e), 'error'); }
@@ -1182,6 +1248,7 @@ function registerModel(el, size, fit) { el._fit = !!fit; MODELS.add(el); renderM
 let fitTimer = 0;
 window.addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = setTimeout(() => { for (const el of MODELS) if (el._fit && el.isConnected) renderModel(el); }, 120); });
 function refreshModels() {
+  figureSkin();
   for (const el of MODELS) { if (!el.isConnected) MODELS.delete(el); else renderModel(el); }
 }
 
@@ -1539,13 +1606,208 @@ function openCrashModal(r) {
   }));
   drawFixes();
   const copy = h('button', { class: 'btn', onClick: async () => { try { await navigator.clipboard.writeText(`${r.title}\n${r.summary}\n\n${r.details}`); toast('Copied. Paste it when asking for help.'); } catch { toast('Could not copy', 'error'); } } }, icon('copy'), 'Copy details');
+  const p = S.cfg.profiles.find((x) => x.id === r.profileId);
+  const search = p && p.loader === 'fabric' && !r.fixes.some((f) => ['more-memory', 'less-memory', 'auto-java', 'clear-jvm'].includes(f.kind))
+    ? h('div', { class: 'field hunt-offer' }, h('div', {}, h('b', {}, 'Not sure which mod it is?'), h('span', { class: 'hint' }, 'The launcher can find it by itself: it starts the game a few times with part of the mods.')),
+      h('button', { class: 'btn', onClick: () => { close(); huntModal(p, { world: r.inWorld, suspects: r.fixes.filter((f) => f.kind === 'disable-mod').map((f) => f.modId) }); } }, icon('search'), 'Find the broken mod')) : null;
+  if (PLAY.figure) PLAY.figure.setMood('crash');
   const again = h('button', { class: 'btn primary', onClick: async () => { close(); if (S.cfg.selected !== r.profileId) { S.cfg = await api.setConfig({ selected: r.profileId }); renderPlay(false); } onPlay(); } }, icon('play'), 'Try again');
   close = openModal(h('div', { class: 'modal wide' },
     h('div', { class: 'modal-head crash-head' }, h('div', { class: 'crash-ico' }, icon('warn')), h('div', {}, h('h3', {}, r.title), h('p', { class: 'hint', style: 'margin-top:4px' }, r.summary))),
     h('div', { class: 'modal-body' },
-      r.fixes.length ? h('div', { class: 'field' }, h('label', {}, 'Suggested fixes'), fixes) : null,
+      r.fixes.length ? h('div', { class: 'field' }, h('label', {}, 'Suggested fixes'), fixes) : null, search,
       h('div', { class: 'field' }, h('label', {}, 'What the game said', h('small', {}, `exit code ${r.exitCode}`)), h('pre', { class: 'crash-details' }, r.details))),
-    h('div', { class: 'modal-foot' }, copy, h('button', { class: 'btn', onClick: () => close() }, 'Close'), again)));
+    h('div', { class: 'modal-foot' }, copy, h('button', { class: 'btn', onClick: () => close() }, 'Close'), again)), calmDown);
+}
+/** The character gets over a crash a little after its dialog was closed. */
+function calmDown() {
+  setTimeout(() => { if (PLAY.figure && PLAY.figure.mood === 'crash' && !$('.scrim:not(.out)')) PLAY.figure.setMood('idle'); }, 5000);
+}
+
+/* ------------------------------------------------------------------ the Rool account */
+const NAME_TEXT = {
+  mine: 'This nickname is yours. Nobody else can change how it looks in Rool.',
+  taken: 'This nickname belongs to another player. You can still play with it, but you cannot change its cosmetics. Pick another one, or enter your recovery code if it is yours.',
+  limit: 'You already own 3 nicknames. Give one up to make this one yours.',
+  reserved: 'Pick your own nickname to make it yours.',
+  offline: 'The Rool server does not answer. Your nickname will be checked later.',
+  old: 'Nicknames are not protected yet: the Rool server has to be updated first.',
+  clock: 'The Rool server did not accept this computer. Check its date and time.',
+  locked: 'The account on this computer cannot be opened. Enter your recovery code to get your nickname back.',
+};
+const nameState = (a) => (a.locked ? 'locked' : a.state);
+
+/** What the settings show about the nickname. */
+function accountRows() {
+  const box = h('div', { class: 'acc' }, h('p', { class: 'hint' }, 'Checking your nickname…'));
+  const paint = (a) => {
+    S.account = a;
+    const state = nameState(a);
+    const others = a.names.filter((n) => n.toLowerCase() !== a.name.toLowerCase());
+    box.replaceChildren(...[
+      h('div', { class: 'acc-state ' + (state === 'mine' ? 'ok' : state === 'taken' || state === 'locked' ? 'bad' : '') }, icon(state === 'mine' ? 'check' : 'warn'),
+        h('div', {}, h('b', {}, state === 'mine' ? a.name + ' is yours' : state === 'taken' ? a.name + ' is taken' : a.name), h('span', { class: 'hint' }, NAME_TEXT[state] || ''))),
+      a.locked || (!a.names.length && a.state !== 'offline') ? null : setRow('Recovery code', a.saved ? 'Brings your nickname back on a new computer' : 'You have not saved it yet. Without it a lost nickname cannot be brought back', h('button', { class: 'btn' + (a.saved ? '' : ' primary'), onClick: () => codeModal(false) }, 'Show')),
+      setRow('Have a code?', 'Use it on a new computer or after Windows was reinstalled', h('button', { class: 'btn', onClick: restoreModal }, 'Enter code')),
+      ...others.map((n) => setRow('You also own ' + n, 'A name you give up can be taken by anybody', h('button', { class: 'btn', onClick: () => releaseModal(n) }, 'Give up')))].filter(Boolean));
+  };
+  if (S.account) paint(S.account);
+  api.account().then(paint).catch(() => {});
+  S.paintAccount = (a) => { if (box.isConnected) paint(a); };
+  return box;
+}
+
+async function codeModal(first) {
+  const code = await api.accountCode();
+  if (!code || $('.scrim:not(.out)')) return;
+  const done = async () => { await api.accountSaved(); if (S.account) { S.account.saved = true; if (S.paintAccount) S.paintAccount(S.account); } };
+  const close = openModal(h('div', { class: 'modal' },
+    h('div', { class: 'modal-head' }, h('h3', {}, first ? S.cfg.username + ' is now yours' : 'Recovery code')),
+    h('div', { class: 'modal-body' },
+      h('p', { class: 'hint' }, first ? 'Nobody else can use this nickname in Rool. Save this code: it brings the nickname back on a new computer or after Windows was reinstalled.' : 'It brings your nickname back on a new computer or after Windows was reinstalled.'),
+      h('div', { class: 'acc-code' }, code),
+      h('p', { class: 'hint' }, 'Do not show it to anybody. Whoever has the code owns the nickname.')),
+    h('div', { class: 'modal-foot' },
+      h('button', { class: 'btn', onClick: () => close() }, first ? 'Later' : 'Close'),
+      h('button', { class: 'btn', onClick: async () => { await api.accountCopy(); await done(); toast('Copied. Put it somewhere safe.', 'ok'); } }, icon('copy'), 'Copy'),
+      h('button', { class: 'btn primary', onClick: async () => { try { if (await api.accountSave()) { await done(); toast('Recovery code saved', 'ok'); close(); } } catch (e) { toast(cleanErr(e), 'error'); } } }, 'Save to a file'))));
+}
+
+function restoreModal() {
+  const input = h('input', { class: 'input acc-input', placeholder: 'XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX', spellcheck: 'false', maxlength: 60 });
+  const bad = h('p', { class: 'hint acc-bad' });
+  const go2 = h('button', { class: 'btn primary', onClick: async () => {
+    go2.disabled = true;
+    try {
+      const a = await api.accountRestore(input.value);
+      S.account = a;
+      if (S.paintAccount) S.paintAccount(a);
+      close();
+      const names = a.names || [];
+      if (names.length && !names.some((n) => n.toLowerCase() === S.cfg.username.toLowerCase())) toast('Your nicknames: ' + names.join(', ') + '. Type one above to use it.', 'ok', 8000);
+      else toast(a.state === 'mine' ? S.cfg.username + ' is yours again' : 'The code was accepted', 'ok');
+    } catch (e) { bad.textContent = cleanErr(e); go2.disabled = false; }
+  } }, 'Bring it back');
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go2.click(); });
+  const own = S.account && !S.account.locked && (S.account.names || []).length;
+  const close = openModal(h('div', { class: 'modal' },
+    h('div', { class: 'modal-head' }, h('h3', {}, 'Enter your recovery code')),
+    h('div', { class: 'modal-body' }, input, bad,
+      own ? h('p', { class: 'hint' }, `This replaces the account that is here now (${S.account.names.join(', ')}). Save its own code first if you want to keep it.`) : null),
+    h('div', { class: 'modal-foot' }, h('button', { class: 'btn', onClick: () => close() }, 'Cancel'), go2)));
+}
+
+function releaseModal(name) {
+  const close = openModal(h('div', { class: 'modal' },
+    h('div', { class: 'modal-head' }, h('h3', {}, `Give up ${name}?`)),
+    h('div', { class: 'modal-body' }, h('p', { class: 'hint' }, 'Its cosmetics are removed and anybody can take the name.')),
+    h('div', { class: 'modal-foot' }, h('button', { class: 'btn', onClick: () => close() }, 'Keep it'), h('button', { class: 'btn danger', onClick: async () => {
+      const a = await api.accountRelease(name);
+      close();
+      if (a.state !== 'free') toast('The server did not answer. Try again later.', 'error');
+      if (S.paintAccount) api.account().then(S.paintAccount);
+    } }, 'Give up'))));
+}
+
+/** The answer of the server about the nickname, whenever it changes. */
+function onAccount(a) {
+  const before = S.account;
+  S.account = a;
+  if (S.paintAccount) S.paintAccount(a);
+  const state = nameState(a);
+  if (state === 'mine' && !a.saved && !localStorage.getItem('codeShown')) { localStorage.setItem('codeShown', '1'); setTimeout(() => codeModal(true), 900); }
+  else if ((state === 'taken' || state === 'locked' || state === 'limit') && !(before && before.name === a.name && nameState(before) === state)) toast(NAME_TEXT[state], 'error', 9000);
+}
+
+/* --------------------------------------------------- the search for the broken mod */
+function huntModal(p, { world = false, suspects = [] } = {}) {
+  const body = h('div', { class: 'modal-body' });
+  const foot = h('div', { class: 'modal-foot' });
+  let running = false;
+  let when = world ? 'world' : 'start';
+  const off = api.onHunt((s) => {
+    if (!running) return;
+    if (!s.starts) { step.textContent = s.label; return; }
+    step.textContent = `Start ${s.starts} of about ${s.about}`;
+    bar.firstChild.style.width = Math.min(96, (100 * (s.starts - 0.5)) / s.about) + '%';
+    note.textContent = s.on === s.all ? 'Trying it with all the mods' : s.on === 0 ? 'Trying it without any mods' : `Trying it with ${s.on} of ${s.all} mods` + (s.left > 1 && s.left < s.all ? `. ${s.left} are still suspects` : '');
+  });
+  const step = h('b', {}, 'Getting ready');
+  const note = h('span', { class: 'hint' });
+  const bar = h('div', { class: 'bar' }, h('i'));
+  const close = openModal(h('div', { class: 'modal' },
+    h('div', { class: 'modal-head' }, h('h3', {}, 'Find the broken mod')), body, foot), () => { off(); if (running) api.huntStop(); calmDown(); });
+  const closeBtn = (text = 'Close') => h('button', { class: 'btn', onClick: () => close() }, text);
+
+  function ask() {
+    const seg = h('div', { class: 'seg' });
+    const draw = () => seg.replaceChildren(h('div', { class: 'pill', style: `width:calc((100% - 8px) / 2);transform:translateX(${when === 'world' ? 100 : 0}%)` }),
+      ...[['start', 'When it starts'], ['world', 'When a world opens']].map(([k, label]) => h('button', { class: when === k ? 'on' : '', onClick: () => { when = k; draw(); } }, label)));
+    draw();
+    body.replaceChildren(
+      h('div', { class: 'field' }, h('label', {}, 'When does the game break?'), seg),
+      h('p', { class: 'hint' }, 'The game will open and close by itself several times, in a small silent window. It usually takes a few minutes. Leave the window alone until it is done.'),
+      h('p', { class: 'hint' }, 'Everything happens in a copy of ' + p.name + '. Your mods, settings and worlds stay as they are.'));
+    foot.replaceChildren(closeBtn('Cancel'), h('button', { class: 'btn primary', onClick: start }, 'Start'));
+  }
+
+  async function start() {
+    running = true;
+    bar.firstChild.style.width = '0%';
+    note.textContent = '';
+    body.replaceChildren(h('div', { class: 'progress-top' }, step), bar, note);
+    foot.replaceChildren(closeBtn('Stop'));
+    try {
+      const r = await api.huntStart({ profileId: p.id, world: when === 'world', suspects });
+      running = false;
+      if (r) done(r);
+    } catch (e) {
+      running = false;
+      say('The search stopped', cleanErr(e), h('button', { class: 'btn primary', onClick: start }, 'Try again'));
+    }
+  }
+
+  const say = (title, text, ...buttons) => {
+    body.replaceChildren(h('div', { class: 'hunt-result' }, h('b', {}, title), h('span', { class: 'hint' }, text)));
+    foot.replaceChildren(closeBtn(), ...buttons);
+  };
+
+  function done(r) {
+    const mods = h('button', { class: 'btn primary', onClick: async () => { S.cfg = await api.setConfig({ selected: p.id }); renderPlay(false); close(); go('mods'); } }, 'Open mods');
+    if (r.kind === 'fine') return say('The game works', when === 'world' ? 'It opened the world with all the mods on. The trouble may come only later in the game, or by chance.' : 'It started with all the mods on. If it breaks when a world opens, run the search again and choose that.', h('button', { class: 'btn', onClick: ask }, 'Search again'));
+    if (r.kind === 'mismatch') return say('Your mods do not fit together', 'One of them asks for a mod that is missing or has the wrong version. Updating all mods usually helps.', mods);
+    if (r.kind === 'not-mods') return say('It is not a mod', 'The game breaks without any mods too. Try updating your graphics driver, or automatic Java in Settings.');
+    const chosen = r.culprits.map((g) => g[0]);
+    const rows = r.culprits.map((g, i) => h('div', { class: 'hunt-mod' },
+      g.length > 1
+        ? h('div', {}, h('b', {}, `${g[0].name} and ${g[1].name}`), h('span', { class: 'hint' }, 'Each works alone, but not together. One of them has to go:'))
+        : h('div', {}, h('b', {}, g[0].name), h('span', { class: 'hint' }, g[0].file)),
+      g.length > 1 ? dropdownFor(g, (m) => { chosen[i] = m; drawAlso(); }) : null));
+    const also = h('p', { class: 'hint' });
+    const drawAlso = () => {
+      const names = [...new Set(chosen.flatMap((m) => m.also.map((x) => x.name)))];
+      also.textContent = names.length ? `Goes off too, because it cannot work without it: ${names.join(', ')}.` : '';
+    };
+    drawAlso();
+    const many = r.culprits.length > 1;
+    body.replaceChildren(
+      h('div', { class: 'hunt-result' }, h('b', {}, many ? 'Found the broken mods' : 'Found it'), h('span', { class: 'hint' }, r.sure ? (many ? 'Without them the game works.' : r.culprits[0].length > 1 ? 'These two break the game.' : 'Without it the game works.') : 'There is more trouble than these. Turn them off and search again.')),
+      ...rows, also);
+    foot.replaceChildren(closeBtn('Leave it on'), h('button', { class: 'btn primary', onClick: async () => {
+      try {
+        await api.huntOff(p.id, [...new Set(chosen.flatMap((m) => [m.file, ...m.also.map((x) => x.file)]))]);
+        toast(`Turned off ${chosen.map((m) => m.name).join(', ')}. You can turn it on again in Mods.`, 'ok', 6000);
+        close();
+        if (S.page === 'mods') renderMods();
+      } catch (e) { toast(cleanErr(e), 'error', 7000); }
+    } }, 'Turn off'));
+  }
+  function dropdownFor(group, pick) {
+    const d = dropdown(group.map((m, i) => [String(i), m.name]), '0', 'Mod to turn off');
+    d.addEventListener('change', () => pick(group[+d.value]));
+    return d;
+  }
+  ask();
 }
 
 /* ----------------------------------------------------------------- SHARING */
@@ -1770,6 +2032,8 @@ function queueSave(patch) {
       S.cfg = await api.setConfig(patch);
       updateUser(); renderPlay(false);
       if ('username' in patch) loadDefaultSkin();
+      if ('character' in patch) buildFigure();
+      if ('armModel' in patch) figureSkin();
       savedEl.classList.add('show');
       setTimeout(() => savedEl.classList.remove('show'), 1400);
     } catch (e) { toast(cleanErr(e), 'error'); }
@@ -1804,6 +2068,7 @@ function segmented(options, key) {
     $$('button', seg).forEach((b, j) => b.classList.toggle('on', j === i));
   };
   options.forEach(([v, label]) => seg.append(h('button', { onClick: () => { S.cfg[key] = v; place(); save(key, v); } }, label)));
+  seg.paint = place;
   place();
   return seg;
 }
@@ -1816,7 +2081,107 @@ function playStats() {
     ? [h('p', { class: 'hint' }, 'In total you have played ' + (fmtPlay(total) || 'less than a minute') + '.'),
        ...played.slice(0, 5).map((p) => h('div', { class: 'field' }, h('label', {}, p.name, h('small', {}, fmtPlay(p.playTime) || 'less than a minute'))))]
     : [h('p', { class: 'hint' }, 'Play a profile and its time shows up here.')];
-  return h('div', { class: 'group', style: '--i:4' }, h('h3', {}, 'Your time in Minecraft'), ...rows);
+  return h('div', { class: 'set-stats' }, h('b', {}, 'Your time in Minecraft'), ...rows);
+}
+
+function backgroundSettings() {
+  S.cfg.bgMode = S.cfg.bgMode || 'landscape';
+  const MODES = [['landscape', 'Landscape', 'Drawn, follows the time of day'], ['screenshot', 'My screenshot', 'The newest one of the selected profile'], ['file', 'Picture or video', 'Your own file']];
+  const tiles = MODES.map(([mode, title, about]) => h('button', { class: 'bg-tile', onClick: () => choose(mode) },
+    h('span', { class: 'bg-pic ' + mode }), h('b', {}, title), h('small', {}, about)));
+  const paint = () => tiles.forEach((tile, i) => {
+    const on = MODES[i][0] === S.cfg.bgMode;
+    tile.classList.toggle('on', on);
+    tile.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  // small previews of what each choice would show, when there is something to show
+  const preview = async () => {
+    const pic = (i) => tiles[i].querySelector('.bg-pic');
+    try {
+      const shots = S.cfg.selected ? await api.libShots(S.cfg.selected) : [];
+      if (shots.length) pic(1).style.backgroundImage = `url(${await api.libThumb(S.cfg.selected, shots[0].file, 420)})`;
+    } catch { /* the plain tile stays */ }
+    try {
+      const file = await api.bgFile();
+      paintWalls();
+      if (!file) return;
+      tiles[2].querySelector('small').textContent = walls.find((w) => w.on)?.title || S.cfg.bgFile.split(/[\\/]/).pop();
+      const el = h(file.video ? 'video' : 'img', { src: file.url });
+      if (file.video) el.muted = true;
+      pic(2).replaceChildren(el);
+    } catch { /* the plain tile stays */ }
+  };
+  const pick = async () => {
+    const cfg = await api.bgPick();
+    if (!cfg) return;
+    S.cfg = cfg;
+    walls = await api.bgWallpapers().catch(() => []);
+    drawWalls();
+    paint();
+    preview();
+    Background.apply(S.cfg);
+  };
+  const choose = async (mode) => {
+    if (mode === 'file' && !S.cfg.bgFile) return pick();
+    S.cfg = await api.setConfig({ bgMode: mode });
+    paint();
+    paintWalls();
+    Background.apply(S.cfg);
+  };
+  // videos from Wallpaper Engine, when Steam has any
+  const FEW = 6;
+  let walls = [], all = false, wallTiles = [];
+  const wallBox = h('div', { class: 'walls', hidden: true });
+  const isOn = (w) => S.cfg.bgMode === 'file' && w.on;
+  function paintWalls() {
+    wallTiles.forEach(([w, tile]) => { tile.classList.toggle('on', isOn(w)); tile.setAttribute('aria-pressed', isOn(w) ? 'true' : 'false'); });
+  }
+  const wallTile = (w) => {
+    // previews are often moving pictures: a still one is drawn, and it moves only under the mouse
+    const still = h('canvas', { width: 320, height: 200 });
+    const pic = h('span', { class: 'bg-pic' }, still);
+    if (w.preview) {
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.max(320 / img.width, 200 / img.height);
+        still.getContext('2d').drawImage(img, (320 - img.width * k) / 2, (200 - img.height * k) / 2, img.width * k, img.height * k);
+      };
+      img.src = w.preview;
+    }
+    const tile = h('button', { class: 'bg-tile wall', title: w.title, onClick: async () => {
+      try {
+        S.cfg = await api.bgWallpaper(w.id);
+      } catch (e) { return toast(cleanErr(e), 'error'); }
+      walls.forEach((x) => { x.on = x === w; });
+      paint();
+      preview();
+      Background.apply(S.cfg);
+    } }, pic, h('small', {}, w.title));
+    if (/\.gif$/i.test(w.preview)) {
+      tile.addEventListener('pointerenter', () => pic.replaceChildren(h('img', { src: w.preview, alt: '' })));
+      tile.addEventListener('pointerleave', () => pic.replaceChildren(still));
+    }
+    return tile;
+  };
+  function drawWalls() {
+    const few = walls.slice(0, FEW), chosen = walls.find(isOn);
+    if (chosen && !few.includes(chosen)) few[FEW - 1] = chosen; // the one in use is always in sight
+    wallTiles = (all ? walls : few).map((w) => [w, wallTile(w)]);
+    const more = walls.length > FEW ? h('button', { class: 'btn', onClick: () => { all = !all; drawWalls(); } }, all ? 'Show less' : 'Show all ' + walls.length) : null;
+    wallBox.replaceChildren(setRow('Wallpaper Engine', 'Video wallpapers you have in Steam', ...(more ? [more] : [])), h('div', { class: 'wall-grid' }, wallTiles.map((x) => x[1])));
+    wallBox.hidden = !walls.length;
+    paintWalls();
+  }
+  api.bgWallpapers().then((list) => { walls = list; drawWalls(); }).catch(() => { /* no list then */ });
+  paint();
+  preview();
+  return [h('div', { class: 'bg-tiles' }, tiles),
+    setRow('Picture or video', 'PNG, JPG, GIF, WEBP, MP4 or WEBM, for example a live wallpaper', h('button', { class: 'btn', onClick: pick }, 'Choose file')), wallBox];
+}
+
+// One line of the settings: what it is on the left, the control on the right.
+function setRow(title, about, ...controls) {
+  return h('div', { class: 'set-row' }, h('div', { class: 'set-text' }, h('b', {}, title), about ? h('span', {}, about) : null), h('div', { class: 'set-ctl' }, controls));
 }
 
 function renderSettings() {
@@ -1860,66 +2225,42 @@ function renderSettings() {
   autoRow.addEventListener('click', () => { S.cfg.ramAuto = S.cfg.ramAuto === false; save('ramAuto', S.cfg.ramAuto); paintAuto(); });
   paintAuto();
 
-  const java = h('input', { class: 'input', placeholder: 'Automatic — the right Java is downloaded for you', value: S.cfg.javaPath, spellcheck: 'false' });
+  const java = h('input', { class: 'input', placeholder: 'Automatic', value: S.cfg.javaPath, spellcheck: 'false' });
   java.addEventListener('input', () => save('javaPath', java.value.trim()));
   const jvm = h('input', { class: 'input', placeholder: 'e.g. -XX:+UseG1GC', value: S.cfg.jvmArgs, spellcheck: 'false' });
   jvm.addEventListener('input', () => save('jvmArgs', jvm.value));
 
-  root.replaceChildren(
-    h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Settings'), h('p', {}, 'Changes save automatically.')), savedEl),
-    h('div', { class: 'stack stagger' },
-      h('div', { class: 'group', style: '--i:0' }, h('h3', {}, 'Account'),
-        h('div', { class: 'field' }, h('label', {}, 'Username', h('small', {}, '3–16 letters, numbers, underscores')), h('div', { class: 'inline' }, name, saveName)), skinRow()),
-      h('div', { class: 'group', style: '--i:1' }, h('h3', {}, 'Performance'), autoRow, ramMax.el, ramMin.el),
-      h('div', { class: 'group', style: '--i:2' }, h('h3', {}, 'Java'),
-        h('div', { class: 'field' }, h('label', {}, 'Java executable', h('small', {}, 'Leave empty for automatic')),
-          h('div', { class: 'inline' }, java,
-            h('button', { class: 'btn', onClick: async () => { const f = await api.pickJava(); if (f) { java.value = f; save('javaPath', f); } } }, 'Browse'),
-            h('button', { class: 'btn', onClick: () => { java.value = ''; save('javaPath', ''); } }, 'Auto'))),
-        h('div', { class: 'field' }, h('label', {}, 'Extra JVM arguments'), jvm)),
-      h('div', { class: 'group', style: '--i:3' }, h('h3', {}, 'Launcher'),
-        h('div', { class: 'field' }, h('label', {}, 'When the game starts'), segmented([['minimize', 'Minimize launcher'], ['keep', 'Keep open']], 'onLaunch'))),
-      playStats()));
-}
-
-/* ------------------------------------------------------------- BACKGROUND */
-function startBackground() {
-  const c = $('#bg');
-  const ctx = c.getContext('2d');
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let w, h2, dpr;
-  const resize = () => { dpr = devicePixelRatio || 1; w = innerWidth; h2 = innerHeight; c.width = w * dpr; c.height = h2 * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
-  addEventListener('resize', resize); resize();
-  const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
-  addEventListener('pointermove', (e) => { mouse.tx = e.clientX / w - 0.5; mouse.ty = e.clientY / h2 - 0.5; });
-  const cubes = Array.from({ length: 22 }, () => ({
-    x: Math.random(), y: Math.random(), s: 14 + Math.random() * 52, v: 0.004 + Math.random() * 0.012,
-    a: 0.04 + Math.random() * 0.08, z: 0.3 + Math.random() * 1.2, r: Math.random() * Math.PI * 2, rv: (Math.random() - 0.5) * 0.002,
-  }));
-  let hue = S.hue;
-  function cube(x, y, s, r) {
-    ctx.save(); ctx.translate(x, y); ctx.rotate(r);
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) { const a = (Math.PI / 3) * i - Math.PI / 6; ctx.lineTo(Math.cos(a) * s, Math.sin(a) * s); }
-    ctx.closePath();
-    ctx.moveTo(0, 0); ctx.lineTo(0, -s); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(Math.PI / 6) * s, Math.sin(Math.PI / 6) * s); ctx.moveTo(0, 0); ctx.lineTo(-Math.cos(Math.PI / 6) * s, Math.sin(Math.PI / 6) * s);
-    ctx.stroke(); ctx.restore();
+  const SECTIONS = [
+    ['account', 'Account', 'Your name and your look', () => [
+      setRow('Username', '3–16 letters, numbers, underscores', name, saveName), accountRows(), skinRow()]],
+    ['background', 'Background', 'What the launcher window shows', backgroundSettings],
+    ['memory', 'Memory', 'How much the game may use', () => [autoRow, ramMax.el, ramMin.el]],
+    ['java', 'Java', 'Only if you need something special', () => [
+      setRow('Java executable', 'Leave empty: the right Java is downloaded for you', java,
+        h('button', { class: 'btn', onClick: async () => { const f = await api.pickJava(); if (f) { java.value = f; save('javaPath', f); } } }, 'Browse'),
+        h('button', { class: 'btn', onClick: () => { java.value = ''; save('javaPath', ''); } }, 'Auto')),
+      setRow('Extra JVM arguments', '', jvm)]],
+    ['launcher', 'Launcher', 'Behaviour and your play time', () => [
+      setRow('When the game starts', '', segmented([['minimize', 'Minimize launcher'], ['keep', 'Keep open']], 'onLaunch')),
+      toggle('Your character on the home page', 'It dances while the game gets ready. Click it, or stroke your pet', 'character'), playStats()]],
+  ];
+  const head = h('h2');
+  const about = h('p');
+  const body = h('div', { class: 'set-body' });
+  const tabs = SECTIONS.map(([id, label]) => h('button', { onClick: () => open(id) }, label));
+  function open(id) {
+    const [key, label, text, build] = SECTIONS.find((s) => s[0] === id) || SECTIONS[0];
+    S.setTab = key;
+    tabs.forEach((b, i) => b.classList.toggle('on', SECTIONS[i][0] === key));
+    head.textContent = label;
+    about.textContent = text;
+    body.replaceChildren(...build());
+    body.scrollTop = 0;
   }
-  let last = performance.now();
-  function frame(now) {
-    const dt = Math.min(48, now - last); last = now;
-    hue += (S.hue - hue) * 0.04;
-    mouse.x += (mouse.tx - mouse.x) * 0.05; mouse.y += (mouse.ty - mouse.y) * 0.05;
-    ctx.clearRect(0, 0, w, h2);
-    ctx.lineWidth = 1.2;
-    for (const q of cubes) {
-      if (!reduce) { q.y -= q.v * dt * 0.001 * q.z * 6; q.r += q.rv * dt * 0.06; if (q.y < -0.15) { q.y = 1.15; q.x = Math.random(); } }
-      ctx.strokeStyle = `hsla(${hue}, 75%, 62%, ${q.a})`;
-      cube(q.x * w - mouse.x * 40 * q.z, q.y * h2 - mouse.y * 40 * q.z, q.s * q.z * 0.8, q.r);
-    }
-    if (!reduce) requestAnimationFrame(frame);
-  }
-  requestAnimationFrame(frame);
+  root.replaceChildren(h('div', { class: 'set-window' },
+    h('aside', { class: 'set-tabs' }, h('h1', {}, 'Settings'), tabs, savedEl),
+    h('div', { class: 'set-main' }, h('header', {}, head, about), body)));
+  open(S.setTab);
 }
 
 /* ------------------------------------------------------------------- init */
@@ -1932,7 +2273,7 @@ function startBackground() {
   if (info.platform === 'darwin') document.body.classList.add('mac');
   updateUser();
   buildPlay();
-  startBackground();
+  Background.apply(S.cfg);
   go('play');
   api.onProgress(onProgress);
   api.onLog(logLine);
@@ -1940,8 +2281,10 @@ function startBackground() {
   api.onPackProgress(onPackProgress);
   api.onCrash(openCrashModal);
   api.onNotice((msg) => toast(msg, 'ok'));
+  api.onAccount(onAccount);
+  if (S.cfg.username !== 'Player') api.account().catch(() => {});
   checkForUpdates();
-  api.onConfig((c) => { S.cfg = c; renderPlay(false); });
+  api.onConfig((c) => { const renamed = c.username !== S.cfg.username; S.cfg = c; renderPlay(false); if (renamed) figureOutfit(); });
   loadVersions().then(() => renderPlay(false)).catch(() => {});
   loadDefaultSkin();
   checkPackUpdates();

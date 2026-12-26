@@ -71,7 +71,7 @@ server  <--PUT /v1/me--  game
                     (Rool menu, Cosmetics)
 ```
 
-The launcher has no cosmetics page: everything is chosen in the game. There are no accounts: the server stores what a name wears. Details are in `server/README.md`.
+The launcher has no cosmetics page: everything is chosen in the game. Nicknames are owned: `src/account.ts` keeps the player's key (locked by Windows) and signs the tickets the game sends. Details are in `server/README.md`.
 
 ## Where things are
 

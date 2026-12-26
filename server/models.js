@@ -1,8 +1,14 @@
 // Reads cosmetic models made in Blockbench. Drop a .bbmodel file into data/models and it appears in the catalogue:
 //   hat-<name>.bbmodel    a hat, attached to the head (the origin is the neck, the head's top is y = 8)
 //   back-<name>.bbmodel   a back item such as wings or a backpack (the origin is the neck; the back of the torso is the plane z=2)
+//   A group named flap beats like a wing, and a group named flaptip inside it bends after it; the hinge of each is the
+//   pivot of the group's first cube.
 //   A group named bob (floats up and down) or spin (turns slowly) moves the cubes in it; "bob_spin" does both. A group
+//   bob2 floats opposite to bob, buzz trembles, rain1..rain3 fall one after another, hop jumps and squashes,
+//   flutterp/flutterm are a pet's wings on the +x/-x side (hinged at their pivot). A group
 //   named glow makes the whole model shine (fullbright), also in the dark: "bob_glow" floats and glows.
+//   For animals: breathe swells gently, look turns a head now and then (ear and blink groups inside it twitch and
+//   close), tail1..tail4 sway one after another. The hinge of each is the pivot of the group's first cube.
 //   extra-<name>.bbmodel  anything on the body: put each cube in a group named after the part it follows (head, body,
 //                         left_arm, right_arm, left_leg, right_leg); a cube outside every group follows the body
 // The model must be a Blockbench "Generic Model" with cubes only and one embedded texture.
@@ -10,9 +16,11 @@ const fs = require('fs');
 const path = require('path');
 
 const FACES = ['north', 'east', 'south', 'west', 'up', 'down'];
-const MAX_CUBES = 40;
+const MAX_CUBES = 64;
 const MAX_TEXTURE = 128;
 const MAX_COORD = 64;
+// the joints of the shoulder pets (dragon, owl, parrot: dhead, ohead, phead, ...), moved by DragonPet, OwlPet and ParrotPet
+const PET = /^[dop](body|head|jaw|crest|legs|hind|front|smoke|(lid|ear|tuft|wing|tip|leg)[pm]|tail[1-4]|fire[1-6])$/;
 const PARTS = ['head', 'body', 'left_arm', 'right_arm', 'left_leg', 'right_leg'];
 
 /**
@@ -31,7 +39,7 @@ function groupInfo(j) {
         const own = String(g.name || '').toLowerCase().trim().replace(/[ -]+/g, '_');
         const turn = Array.isArray(g.rotation) && g.rotation.some((d) => d) ? [{ origin: g.origin || [0, 0, 0], rotation: g.rotation }] : [];
         const words = own.split('_');
-        const moves = ['bob', 'spin', 'glow'].filter((w) => words.includes(w));
+        const moves = ['bob', 'spin', 'glow', 'flap', 'flaptip', 'breathe', 'look', 'ear', 'blink', 'paw', 'haunch', 'tail1', 'tail2', 'tail3', 'tail4', 'bob2', 'buzz', 'hop', 'flutterp', 'flutterm', 'rain1', 'rain2', 'rain3'].concat(words.filter((w) => PET.test(w))).filter((w) => words.includes(w));
         walk(node.children, PARTS.includes(own) ? own : part, chain.concat(turn), [...new Set([...anim, ...moves])]);
       }
     }

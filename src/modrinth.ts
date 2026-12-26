@@ -109,8 +109,12 @@ export async function install(projectId: string, mc: string, loader: string, mod
     if (!res.ok) throw new Error(`Download failed (${res.status}) for ${f.filename}`);
     const buf = Buffer.from(await res.arrayBuffer());
     if (crypto.createHash('sha1').update(buf).digest('hex') !== f.sha1) throw new Error(`Checksum mismatch for ${f.filename}`);
-    await fsp.writeFile(dest + '.part', buf);
-    await fsp.rename(dest + '.part', dest);
+    const tmp = `${dest}.${crypto.randomUUID()}.part`;
+    await fsp.writeFile(tmp, buf);
+    await fsp.rename(tmp, dest).catch(async (e) => {
+      await fsp.rm(tmp, { force: true });
+      if (!fs.existsSync(dest)) throw e; // the other install got there first
+    });
     installed.push(f.filename);
   }
   return installed;
@@ -127,41 +131,55 @@ export interface InstalledMod {
   versionId?: string;
 }
 
+const hashes = new Map<string, { stamp: string; hash: string }>();
+async function fileHash(file: string): Promise<{ hash: string; size: number }> {
+  const st = await fsp.stat(file);
+  const stamp = `${st.size}:${st.mtimeMs}`;
+  let known = hashes.get(file);
+  if (known?.stamp !== stamp) {
+    known = { stamp, hash: crypto.createHash('sha1').update(await fsp.readFile(file)).digest('hex') };
+    hashes.set(file, known);
+  }
+  return { hash: known.hash, size: st.size };
+}
+
+/** What Modrinth said about a set of files, kept for a few minutes so that looking at the list again is instant. */
+let described: { key: string; at: number; info: Map<string, Partial<InstalledMod>> } | undefined;
+
 export async function listInstalled(modsDir: string): Promise<InstalledMod[]> {
   if (!fs.existsSync(modsDir)) return [];
   const names = (await fsp.readdir(modsDir)).filter((n) => n.endsWith('.jar') || n.endsWith('.jar.disabled'));
   const mods: InstalledMod[] = [];
   const byHash: Record<string, InstalledMod> = {};
-  for (const n of names) {
-    const buf = await fsp.readFile(path.join(modsDir, n));
-    const hash = crypto.createHash('sha1').update(buf).digest('hex');
-    const mod: InstalledMod = { file: n, enabled: n.endsWith('.jar'), size: buf.length, hash };
+  const read = await Promise.all(names.map(async (n) => ({ n, ...(await fileHash(path.join(modsDir, n))) })));
+  for (const { n, hash, size } of read) {
+    const mod: InstalledMod = { file: n, enabled: n.endsWith('.jar'), size, hash };
     mods.push(mod);
     byHash[hash] = mod;
   }
   // Best effort: ask Modrinth what these files are, to show real names and icons.
   try {
-    if (names.length) {
+    const key = Object.keys(byHash).sort().join();
+    if (names.length && !(described?.key === key && Date.now() - described.at < 5 * 60_000)) {
       const found = await api('/version_files', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ hashes: Object.keys(byHash), algorithm: 'sha1' }),
       });
-      const projectOf: Record<string, string> = {};
-      for (const [hash, ver] of Object.entries<any>(found)) {
-        projectOf[hash] = ver.project_id;
-        Object.assign(byHash[hash], { projectId: ver.project_id, versionId: ver.id });
-      }
-      const ids = [...new Set(Object.values(projectOf))];
+      const info = new Map<string, Partial<InstalledMod>>();
+      for (const [hash, ver] of Object.entries<any>(found)) info.set(hash, { projectId: ver.project_id, versionId: ver.id });
+      const ids = [...new Set([...info.values()].map((i) => i.projectId))];
       if (ids.length) {
         const projects: any[] = await api(`/projects?ids=${encodeURIComponent(JSON.stringify(ids))}`);
         const byId = new Map(projects.map((p) => [p.id, p]));
-        for (const [hash, pid] of Object.entries(projectOf)) {
-          const p = byId.get(pid);
-          if (p) Object.assign(byHash[hash], { title: p.title, icon: p.icon_url ?? null });
+        for (const i of info.values()) {
+          const p = byId.get(i.projectId);
+          if (p) Object.assign(i, { title: p.title, icon: p.icon_url ?? null });
         }
       }
+      described = { key, at: Date.now(), info };
     }
+    if (described?.key === key) for (const [hash, i] of described.info) Object.assign(byHash[hash], i);
   } catch {
     /* offline or API hiccup: filenames are fine */
   }

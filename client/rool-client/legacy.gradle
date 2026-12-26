@@ -65,6 +65,7 @@ ext.legacyRules = { String line ->
 	line = line.replace('.getProfile().name()', '.getProfile().getName()').replace('.getGameProfile().name()', '.getGameProfile().getName()')
 	line = line.replace('net.minecraft.client.model.player.PlayerModel', 'net.minecraft.client.model.PlayerModel')
 	line = line.replace('.identifier()', '.location()')
+	line = line.replace('HandItemState.clear()', 'HandItem.clear()')
 	line = line.replace('embedded.init(w, h)', 'embedded.init(this.minecraft, w, h)').replace('embedded.resize(w, h)', 'embedded.resize(this.minecraft, w, h)')
 	line = line.replaceAll(/\bAvatarRenderState\b/, 'PlayerRenderState').replaceAll(/\bAvatarRenderer\b/, 'PlayerRenderer')
 	line = line.replaceAll(/extends Model<PlayerRenderState>/, 'extends net.minecraft.client.model.EntityModel<PlayerRenderState>')
@@ -92,6 +93,7 @@ ext.legacyRules11 = { String line ->
 	line = line.replace('probe.polygons[0].vertices()', '((dev.rool.client.compat.mixin.CubeAccessor) (Object) probe).roolclient$polygons()[0].vertices')
 	line = line.replace('probe.polygons.length', '((dev.rool.client.compat.mixin.CubeAccessor) (Object) probe).roolclient$polygons().length')
 	line = line.replace('pivot.x(), pivot.y(), pivot.z()', 'pivot.x, pivot.y, pivot.z')
+	line = line.replace('-pivot.x(), -pivot.y(), -pivot.z()', '-pivot.x, -pivot.y, -pivot.z').replace('getInitialPose().y()', 'getInitialPose().y')
 	if (line.trim() == 'fp.resetPose();') line = line.replace('fp.resetPose();', 'fp.resetPose(); dev.rool.client.compat.PartCompat.reapply(fp);')
 	line = line.replace('v.u() * texWf', 'v.u * texWf').replace('v.v() * texHf', 'v.v * texHf')
 	line = line.replace('fp.setInitialPose(new net.minecraft.client.model.geom.PartPose(', 'dev.rool.client.compat.PartCompat.pose(fp, ')
@@ -104,6 +106,7 @@ ext.legacyRules11 = { String line ->
 
 // Minecraft 1.21.9 and 1.21.10 are close to 1.21.11 but still use the older names of packages and of Identifier
 ext.legacyRules10 = { String line ->
+	line = line.replace('HandItemState.clear()', 'HandItem.clear()')
 	line = line.replace('net.minecraft.client.model.player.PlayerModel', 'net.minecraft.client.model.PlayerModel')
 	line = line.replace('.identifier()', '.location()')
 	line = line.replace('embedded.init(w, h)', 'embedded.init(this.minecraft, w, h)').replace('embedded.resize(w, h)', 'embedded.resize(this.minecraft, w, h)')

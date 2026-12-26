@@ -50,6 +50,22 @@ public final class CapeStore {
 	private static volatile List<Item> catalog = List.of();
 	private static volatile boolean catalogRequested;
 
+	/** Proves to the server that this nickname is the player's own. The launcher gives it to the game; there is none in other launchers. */
+	private static final String TICKET = System.getenv("ROOL_TICKET");
+	/** The nickname the server refused to change, because it belongs to somebody else. */
+	private static volatile String refused;
+
+	/** Adds the proof, if there is one, to a request that changes something. */
+	static HttpRequest.Builder signed(HttpRequest.Builder request) {
+		return TICKET == null || !TICKET.matches("[A-Za-z0-9_.-]{100,200}") ? request : request.header("X-Rool-Ticket", TICKET);
+	}
+
+	/** True when the nickname the player has now turned out to be somebody else's. */
+	public static boolean refused() {
+		String r = refused;
+		return r != null && r.equals(Minecraft.getInstance().getUser().getName());
+	}
+
 	private static volatile boolean busy;
 	private static String lastNames = "";
 	private static int cooldown;
@@ -180,10 +196,13 @@ public final class CapeStore {
 				} else {
 					body.addProperty("id", id);
 				}
-				HttpRequest req = HttpRequest.newBuilder(URI.create(SERVER + "/v1/me")).timeout(Duration.ofSeconds(8))
+				HttpRequest req = signed(HttpRequest.newBuilder(URI.create(SERVER + "/v1/me"))).timeout(Duration.ofSeconds(8))
 					.header("Content-Type", "application/json")
 					.PUT(HttpRequest.BodyPublishers.ofString(GSON.toJson(body))).build();
 				HttpResponse<String> res = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+				if (res.statusCode() == 403) {
+					refused = me;
+				}
 				if (res.statusCode() != 200) {
 					throw new IllegalStateException("server answered " + res.statusCode());
 				}

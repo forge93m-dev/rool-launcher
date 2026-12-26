@@ -17,6 +17,8 @@ export interface CrashReport {
   fixes: Fix[];
   exitCode: number;
   profileId: string;
+  /** Whether a world was open or being opened. */
+  inWorld: boolean;
 }
 
 /** Game output arrives as log4j XML for vanilla; flatten it back to plain text. */
@@ -148,5 +150,5 @@ export async function analyzeCrash(i: { lines: string[]; gameDir: string; since:
     details = logLines.slice(-25).join('\n');
   }
   if (report) add({ kind: 'open-report', label: 'Open crash report' });
-  return { title, summary, details: details.slice(0, 4000), reportFile: report?.file, fixes, exitCode: i.exitCode, profileId: i.profileId };
+  return { title, summary, details: details.slice(0, 4000), reportFile: report?.file, inWorld: /Starting integrated minecraft server|logged in with entity id|joined the game/.test(logLines.join('\n')), fixes, exitCode: i.exitCode, profileId: i.profileId };
 }

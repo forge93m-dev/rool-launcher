@@ -407,6 +407,7 @@ public final class MenuSkin {
 			last[0] = now;
 			float age = RoolClient.config.flag("menus.anim", true) ? (now - born) / 1_000_000_000f : 10f;
 			draw(mc, s, g, mx, my, dt, age, title, layout, dock, extras);
+			Fx.ring(g);
 		});
 		ScreenMouseEvents.allowMouseClick(screen).register((s, event) -> {
 			if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) {
@@ -435,7 +436,8 @@ public final class MenuSkin {
 
 	private static boolean press(Minecraft mc, Btn b, MouseButtonEvent event) {
 		if (b.enabled()) {
-			mc.getSoundManager().play(Compat.click());
+			Fx.click(event.x(), event.y());
+			UiSound.click();
 			b.action.accept(event);
 		}
 		return false; // the click is ours, the hidden vanilla widgets must not see it
@@ -641,10 +643,12 @@ public final class MenuSkin {
 		b.hover += ((over ? 1f : 0f) - b.hover) * Math.min(1f, dt * 14f);
 		float t = b.hover;
 		int accent = Theme.accent() & 0xFFFFFF;
-		int x = b.x;
-		int y = b.y + Math.round((1 - a) * 8);
-		int bw = b.w;
-		int bh = b.h;
+		float press = Fx.press(b.x, b.y, b.w, b.h);
+		int d = Math.round(press * 2);
+		int x = b.x + d;
+		int y = b.y + Math.round((1 - a) * 8) - Math.round(t) + d;
+		int bw = b.w - d * 2;
+		int bh = b.h - d * 2;
 		float r = Math.min(7f, bh / 2f);
 		Ui.fixedRect(g, x, y, bw, bh, r, fade(0x70080B12, a));
 		if (primary) {
@@ -689,7 +693,7 @@ public final class MenuSkin {
 		boolean over = b.contains(mx, my) || b.focused;
 		b.hover += ((over ? 1f : 0f) - b.hover) * Math.min(1f, dt * 14f);
 		float t = b.hover;
-		int y = b.y + Math.round((1 - a) * 8);
+		int y = b.y + Math.round((1 - a) * 8) - Math.round(t) + Math.round(Fx.press(b.x, b.y, b.w, b.h) * 2);
 		Ui.fixedRect(g, b.x, y, b.w, b.h, b.h / 2f, fade(0x70080B12, a));
 		Ui.fixedGradient(g, b.x, y, b.w, b.h, b.h / 2f, 0.35f, fade(mix(0x30FFFFFF, 0x50FFFFFF, t), a));
 		Ui.fixedRing(g, b.x, y, b.w, b.h, b.h / 2f, 1f, fade(mix(0x2CFFFFFF, 0x80000000 | (accent & 0xFFFFFF), t), a));
@@ -757,7 +761,7 @@ public final class MenuSkin {
 		boolean over = b.contains(mx, my) || b.focused;
 		b.hover += ((over ? 1f : 0f) - b.hover) * Math.min(1f, dt * 14f);
 		float t = b.hover;
-		int y = b.y + Math.round((1 - a) * 10);
+		int y = b.y + Math.round((1 - a) * 10) - Math.round(t * 1.5f) + Math.round(Fx.press(b.x, b.y, b.w, b.h) * 2);
 		Ui.roundRect(g, b.x, y, b.w, b.h, 4, fade(mix(0x30FFFFFF, Theme.accent(), t), a));
 		Ui.roundRect(g, b.x + 1, y + 1, b.w - 2, b.h - 2, 3, fade(mix(0xB0080B10, 0xC0101820, t), a));
 		Ui.roundRect(g, b.x + 6, y + 7, 16, 16, 3, fade(0xFF5A8F3C, a));

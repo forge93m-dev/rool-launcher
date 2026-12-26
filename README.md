@@ -30,6 +30,10 @@ the game's menus; press the menu key (right shift by default) in a world to open
 - Several profiles, each with its own mods, Java memory and play time ("12 h 05 m played")
 - Install mods and modpacks from Modrinth, update them, share a profile with one code
 - Skins, with a preview
+- The launcher's background can be a landscape, your newest screenshot, your own picture or video, or a video wallpaper you have in Wallpaper Engine (Settings > Background)
+- **Your nickname is yours**: nobody else can change how it looks in Rool. Nothing to sign up for; a recovery code brings it back on a new computer
+- **Your character on the home page**, in your skin and with what you wear from Rool: it looks at the mouse, dances while the game gets ready, waves when you click it, and its pets like to be stroked
+- **Find the broken mod** (Fabric): the launcher starts the game several times with part of the mods, in a copy of the profile, and names the mod that breaks it, or the two that do not work together
 - **Resources**: download resource packs and shaders from Modrinth, switch them on or off per profile and remove them. Shaders need the Iris mod; one button installs it (Fabric profiles)
 - **Zip export and import**: Share > Export as .zip saves a full copy of a profile (mods, settings and servers, resource packs, shaders and, if you choose, worlds). Import > Import .zip makes a **new profile** from a zip: one made here, a Modrinth modpack (.mrpack), or an export from another launcher (Prism / MultiMC, CurseForge, Vortex, or any zip of a game folder, with or without a wrapper folder). For other launchers the window first shows the name, version and loader it found so you can correct them. A CurseForge pack lists its mods without containing them, so only its files come along. "Add a zip to this profile" puts a zip into a profile you already have.
 - **Import from another launcher** (Import > From another launcher…): finds profiles of Vortex, Prism / MultiMC, CurseForge and the default .minecraft folder, or you pick any folder (one instance, or a folder with several). It reads the Minecraft version and loader, lets you correct them, and copies the mods, settings, resource packs, shaders and worlds you choose into a new profile. The original files are not changed.
@@ -47,6 +51,7 @@ the game's menus; press the menu key (right shift by default) in a world to open
 - Zoom, toggle sneak, Freelook (hold Left Alt), No Hurt Camera
 - **Low Fire** (the burning picture sits lower), **Small Items** (smaller held item, with sliders for size and position) **Low Shield**, **Block Outline** (colour, rainbow and thickness of the line around the block you look at), **Chat Tweaks** (times in front of messages, up to 1000 remembered lines, background opacity and text size), **Death Point** (a HUD element and a chat message with where you died last and how far away it is), **Clear Water** (no blue picture under water) and **Clean Screen** (hides the pumpkin and powder snow pictures, the dark edges, the portal swirl and, if you choose, the spyglass frame); Low Fire also has an opacity slider. All under Visuals in the Rool menu, with their sliders in each card
 - Pick a **cape** (also moving ones), **wings**, a **hat** and an **extra** in the Rool menu. Each card shows the real 3D model of the item; point at it to see yourself, in your own skin, wearing it. Other Rool Client players see them.
+- **Emotes**: press B for a wheel of moves other Rool Client players see. The **Songs** button gives a dance your own music file; it stays on your computer and is never sent anywhere.
 - **Wardrobe** (title screen, right column): a rotating model of you wearing your skin. Change your name, pick a skin (the ones saved in the launcher or any PNG you drop on the window), or press Default for a random plain classic skin. The name you set is kept by the launcher, and a skin picked in the launcher is worn in the game automatically.
 - The search box of the Rool menu works without a click (just type), finds mods by name, description, category or the name of a setting, takes pasted text and has a clear button.
 - Every mod that ships with Rool Client has a card in the Rool menu. Click a card and the mod's own settings open inside the
@@ -63,6 +68,8 @@ The launcher adds these to Rool Client profiles, in sets you can switch off one 
 - **Crash tools:** Not Enough Crashes, Debugify, spark
 
 OneConfig and the mods that need it are not used.
+
+Rool Client also contains [JLayer](http://www.javazoom.net/javalayer/javalayer.html) 1.0.1 (LGPL), unchanged and as a jar of its own, to open the .mp3 files you choose.
 
 ## Releasing an update
 

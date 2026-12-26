@@ -111,13 +111,34 @@ export const CRASH_MODS: { slug: string; file: RegExp }[] = [
   { slug: 'spark', file: /^spark/i },
 ];
 
-/** Installs the mods of a set that are not in the folder yet. A failed download never stops the game from starting. */
+/** Installs the mods of a set that are not in the folder yet, several at a time. A failed download never stops the game from starting. */
 async function installSet(set: { slug: string; file: RegExp }[], modsDir: string, mc: string) {
-  const have = (await fsp.readdir(modsDir)).filter((n) => n.endsWith('.jar'));
-  for (const m of set) {
-    if (have.some((n) => m.file.test(n))) continue;
-    await modrinth.install(m.slug, mc, 'fabric', modsDir).catch(() => undefined);
+  const have = (await fsp.readdir(modsDir)).filter((n) => /\.jar(\.disabled)?$/.test(n)); // one that was turned off stays off
+  const todo = set.filter((m) => !have.some((n) => m.file.test(n)));
+  if (!todo.length) return;
+  // A mod with no release for this version yet is asked for again after six hours, not on every start.
+  const file = path.join(modsDir, '..', 'rool-not-released.json');
+  let missing: Record<string, number> = {};
+  try {
+    missing = JSON.parse(await fsp.readFile(file, 'utf8'));
+  } catch {
+    /* none yet */
   }
+  const queue = todo.filter((m) => !(Date.now() - (missing[mc + '/' + m.slug] ?? 0) < 6 * 3600_000));
+  let changed = false;
+  const worker = async () => {
+    for (let m = queue.shift(); m; m = queue.shift()) {
+      try {
+        await modrinth.install(m.slug, mc, 'fabric', modsDir);
+      } catch (e) {
+        if (!/No fabric version of this mod exists/.test(String(e))) continue; // offline: try again next time
+        missing[mc + '/' + m.slug] = Date.now();
+        changed = true;
+      }
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+  if (changed) await fsp.writeFile(file, JSON.stringify(missing)).catch(() => undefined);
 }
 
 /** Mod Menu is only a helper here: its buttons on the title and pause screens stay hidden. Written once, when there is no file yet. */
@@ -176,24 +197,13 @@ export async function syncRoolClient(o: { gameDir: string; enabled: boolean; mc:
     // Required by Rool Client. If this fails (offline) the game reports the missing dependency.
     await modrinth.install('fabric-api', o.mc, 'fabric', modsDir).catch(() => undefined);
   }
-  if (o.performance) {
-    const have = (await fsp.readdir(modsDir)).filter((n) => n.endsWith('.jar'));
-    for (const m of PERFORMANCE_MODS) {
-      if (have.some((n) => m.file.test(n))) continue;
-      // A failed download (offline, no release for this version) must never stop the game from starting.
-      await modrinth.install(m.slug, o.mc, 'fabric', modsDir).catch(() => undefined);
-    }
-  }
+  if (o.performance) await installSet(PERFORMANCE_MODS, modsDir, o.mc);
   if (o.visuals) await installSet(VISUAL_MODS, modsDir, o.mc);
   if (o.utility) await installSet(UTILITY_MODS, modsDir, o.mc);
   if (o.crash) await installSet(CRASH_MODS, modsDir, o.mc);
   await removePolyfrost(modsDir);
   if (o.quality) {
-    const have = (await fsp.readdir(modsDir)).filter((n) => n.endsWith('.jar'));
-    for (const m of QUALITY_MODS) {
-      if (have.some((n) => m.file.test(n))) continue;
-      await modrinth.install(m.slug, o.mc, 'fabric', modsDir).catch(() => undefined);
-    }
+    await installSet(QUALITY_MODS, modsDir, o.mc);
     await ensureJadeConfig(o.gameDir).catch(() => undefined);
     await ensureModMenuConfig(o.gameDir).catch(() => undefined);
   }

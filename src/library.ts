@@ -64,6 +64,18 @@ export async function listWorlds(instDir: string): Promise<World[]> {
   return worlds.sort((a, b) => b.mtime - a.mtime);
 }
 
+/** The folder name of the world played last, or null. Cheap: it does not measure the worlds. */
+export async function lastWorld(instDir: string): Promise<string | null> {
+  const saves = path.join(instDir, 'saves');
+  let best: { name: string; mtime: number } | null = null;
+  for (const e of await fsp.readdir(saves, { withFileTypes: true }).catch(() => [])) {
+    if (!e.isDirectory()) continue;
+    const level = await fsp.stat(path.join(saves, e.name, 'level.dat')).catch(() => null);
+    if (level && (!best || level.mtimeMs > best.mtime)) best = { name: e.name, mtime: level.mtimeMs };
+  }
+  return best?.name ?? null;
+}
+
 export async function listShots(instDir: string): Promise<Shot[]> {
   const dir = path.join(instDir, 'screenshots');
   if (!fs.existsSync(dir)) return [];

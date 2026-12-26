@@ -19,6 +19,7 @@ public class RoolClient implements ClientModInitializer {
 	public static KeyMapping zoomKey;
 	public static KeyMapping sneakKey;
 	public static KeyMapping freelookKey;
+	public static KeyMapping emoteKey;
 	private static int wardrobeTicks;
 
 	@Override
@@ -29,6 +30,7 @@ public class RoolClient implements ClientModInitializer {
 		menuKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.roolclient.menu", InputConstants.KEY_RSHIFT, category));
 		zoomKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.roolclient.zoom", InputConstants.KEY_C, category));
 		freelookKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.roolclient.freelook", InputConstants.KEY_LALT, category));
+		emoteKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.roolclient.emotes", InputConstants.KEY_B, category));
 		// Unbound by default: the player chooses a key in Options > Controls.
 		sneakKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.roolclient.toggle_sneak", InputConstants.UNKNOWN.getType(), InputConstants.UNKNOWN.getValue(), category));
 
@@ -42,6 +44,7 @@ public class RoolClient implements ClientModInitializer {
 	private static void tick(Minecraft mc) {
 		while (menuKey.consumeClick()) {
 			if (Compat.screen(mc) == null) {
+				PlayStats.used("Rool Menu");
 				mc.setScreenAndShow(new RoolMenuScreen(null));
 			}
 		}
@@ -50,6 +53,7 @@ public class RoolClient implements ClientModInitializer {
 		Media.tick(mc);
 		Deaths.tick(mc);
 		Freelook.tick(mc);
+		PlayStats.tick(mc);
 		SettingsOpener.tick(mc);
 		Prof.stop("tick:zoom", t);
 		t = Prof.start();
@@ -57,6 +61,12 @@ public class RoolClient implements ClientModInitializer {
 		Prof.stop("tick:movement", t);
 		t = Prof.start();
 		CapeStore.tick(mc);
+		EmoteStore.tick(mc);
+		while (emoteKey.consumeClick()) {
+			if (EmoteStore.enabled() && mc.player != null && Compat.screen(mc) == null && !EmoteStore.join(mc)) {
+				mc.setScreenAndShow(new EmoteScreen());
+			}
+		}
 		UpdateNotice.check();
 		Prof.stop("tick:capes", t);
 		t = Prof.start();
@@ -66,7 +76,10 @@ public class RoolClient implements ClientModInitializer {
 			selfTest(mc);
 		}
 		openWorldTick(mc);
-		if (Boolean.getBoolean("roolclient.searchtest")) {
+		if (EMOTE_TEST != null) {
+			emoteTest(mc);
+		}
+		if (Boolean.getBoolean("roolclient.searchtest") && Compat.overlay(mc) == null) {
 			// Developer check: type into the search box of the Rool menu and look at the list.
 			wardrobeTicks++;
 			if (wardrobeTicks == 200) {
@@ -84,7 +97,7 @@ public class RoolClient implements ClientModInitializer {
 				mc.stop();
 			}
 		}
-		if (Boolean.getBoolean("roolclient.cosmenutest")) {
+		if (Boolean.getBoolean("roolclient.cosmenutest") && Compat.overlay(mc) == null) {
 			// Developer check: the Cosmetics page from the title screen, trying items on.
 			wardrobeTicks++;
 			if (wardrobeTicks == 140) {
@@ -131,10 +144,33 @@ public class RoolClient implements ClientModInitializer {
 			}
 			if (wardrobeTicks == 335) {
 				Compat.shot(mc);
+				// the picture is written a moment later
+			}
+			if (wardrobeTicks == 360) {
 				mc.stop();
 			}
 		}
-		if (Boolean.getBoolean("roolclient.wardrobetest")) {
+		if (Boolean.getBoolean("roolclient.menutest") && Compat.overlay(mc) == null) {
+			// Developer check: each page of the Rool menu, one picture each.
+			wardrobeTicks++;
+			int[] pages = {7, 0, 5, 3, 4};
+			int at = (wardrobeTicks - 100) / 50;
+			if (wardrobeTicks >= 100 && at < pages.length) {
+				if ((wardrobeTicks - 100) % 50 == 0) {
+					if (!(Compat.screen(mc) instanceof RoolMenuScreen)) {
+						mc.setScreenAndShow(new RoolMenuScreen(Compat.screen(mc)));
+					}
+					((RoolMenuScreen) Compat.screen(mc)).debugShow(pages[at], null, "All");
+				}
+				if ((wardrobeTicks - 100) % 50 == 40) {
+					Compat.shot(mc);
+				}
+			}
+			if (wardrobeTicks == 370) {
+				mc.stop();
+			}
+		}
+		if (Boolean.getBoolean("roolclient.wardrobetest") && Compat.overlay(mc) == null) {
 			// Developer check: the title screen with the model, the Wardrobe, a skin, a new name.
 			wardrobeTicks++;
 			if (wardrobeTicks == 160) {
@@ -170,6 +206,9 @@ public class RoolClient implements ClientModInitializer {
 	// Developer check: -Droolclient.capetest=<world folder> opens that world, looks at the player from
 	// behind, takes a screenshot and quits.
 	private static final String CAPE_TEST = System.getProperty("roolclient.capetest");
+	// -Droolclient.emotetest=<new world folder>: makes that world, dances every emote, takes screenshots and quits.
+	private static final String EMOTE_TEST = System.getProperty("roolclient.emotetest");
+	private static int emoteTicks;
 	private static int capeTicks = -1;
 	private static boolean capeOpened;
 	private static int titleTicks;
@@ -177,7 +216,7 @@ public class RoolClient implements ClientModInitializer {
 	/** Developer check: the test world is missing or broken, so a new one is made through the normal create screen. */
 	private static void freshTestWorld(Minecraft mc) {
 		try {
-			java.nio.file.Path save = mc.gameDirectory.toPath().resolve("saves").resolve(CAPE_TEST);
+			java.nio.file.Path save = mc.gameDirectory.toPath().resolve("saves").resolve(testWorld());
 			if (java.nio.file.Files.exists(save)) {
 				try (var walk = java.nio.file.Files.walk(save)) {
 					walk.sorted(java.util.Comparator.reverseOrder()).forEach(f -> f.toFile().delete());
@@ -198,6 +237,85 @@ public class RoolClient implements ClientModInitializer {
 
 	private static int freshPending;
 
+	private static String testWorld() {
+		return CAPE_TEST != null ? CAPE_TEST : EMOTE_TEST;
+	}
+
+	private static void emoteTest(Minecraft mc) {
+		mc.options.pauseOnLostFocus = false; // the test must run while the window is in the background
+		freshTick(mc);
+		if (mc.player == null || mc.level == null) {
+			if (!capeOpened && Compat.overlay(mc) == null && Compat.screen(mc) != null && ++titleTicks > 60) {
+				capeOpened = true;
+				freshTestWorld(mc);
+			}
+			return;
+		}
+		if (Compat.screen(mc) != null && !(Compat.screen(mc) instanceof EmoteScreen)) {
+			mc.setScreenAndShow(null);
+			return;
+		}
+		int t = ++emoteTicks;
+		String skin = System.getProperty("roolclient.testskin");
+		if (t == 1) {
+			// a flat floor high above the land, so nothing hides the dancer
+			var server = mc.getSingleplayerServer();
+			var uuid = mc.player.getUUID();
+			server.execute(() -> {
+				var level = server.overworld();
+				for (int x = -8; x <= 8; x++) {
+					for (int z = -8; z <= 8; z++) {
+						level.setBlockAndUpdate(new net.minecraft.core.BlockPos(x, 200, z), net.minecraft.world.level.block.Blocks.SMOOTH_STONE.defaultBlockState());
+					}
+				}
+				server.getPlayerList().getPlayer(uuid).teleportTo(0.5, 201, 0.5);
+			});
+			if (skin != null) {
+				LocalSkin.choose(java.nio.file.Path.of(skin));
+			}
+		}
+		java.util.List<EmoteStore.Emote> emotes = EmoteStore.emotes();
+		if (t < 200 || emotes.isEmpty()) {
+			return;
+		}
+		int at = (t - 200) % 160;
+		int n = (t - 200) / 160;
+		if (n >= emotes.size()) {
+			// last: the list of emotes, as the B key shows it
+			int after = (t - 200) - emotes.size() * 160;
+			if (after == 0) {
+				EmoteStore.stop();
+				mc.setScreenAndShow(new EmoteScreen());
+			} else if (after == 30) {
+				Compat.shot(mc);
+			} else if (after == 50) {
+				mc.stop();
+			}
+			return;
+		}
+		if (at == 0) {
+			mc.player.setXRot(-18); // the front camera then looks down at the dancer
+			mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT);
+			EmoteStore.play(emotes.get(n).id);
+		}
+		if (at == 45) {
+			Freelook.turn(500, 0, mc.player.getXRot()); // the second picture is taken from the side
+		}
+		if (at == 30 || at == 75) {
+			Compat.shot(mc);
+		}
+		if (at == 110) {
+			mc.player.setXRot(18);
+			mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK);
+		}
+		if (at == 130) {
+			Compat.shot(mc);
+		}
+		if (at == 40 || at == 159) {
+			LOGGER.info("Emote test: {} tick {} dancing {}", emotes.get(n).id, at, EmoteStore.emoteOf(mc.getUser().getName()) != null);
+		}
+	}
+
 	private static void freshTick(Minecraft mc) {
 		if (freshPending <= 0 || --freshPending > 0) {
 			return;
@@ -209,7 +327,7 @@ public class RoolClient implements ClientModInitializer {
 				return;
 			}
 			Object ui = c.getMethod("getUiState").invoke(screen);
-			ui.getClass().getMethod("setName", String.class).invoke(ui, CAPE_TEST);
+			ui.getClass().getMethod("setName", String.class).invoke(ui, testWorld());
 			var create = c.getDeclaredMethod("onCreate");
 			create.setAccessible(true);
 			create.invoke(screen);
@@ -617,7 +735,7 @@ public class RoolClient implements ClientModInitializer {
 			LOGGER.info("Rool Client self-test: clicking a menu control returned {}", menu.debugClick());
 		}
 		if (selfTestTicks == 110 && Compat.screen(mc) instanceof RoolMenuScreen menu) {
-			menu.debugShow(3, null, "All");
+			menu.debugShow(Integer.getInteger("roolclient.selftesttab", 3), null, "All");
 		}
 		if (selfTestTicks == 170 && Compat.screen(mc) instanceof RoolMenuScreen menu) {
 			for (HudFeature f : Features.hud()) {

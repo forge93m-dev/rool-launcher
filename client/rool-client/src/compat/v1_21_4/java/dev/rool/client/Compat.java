@@ -70,6 +70,11 @@ public final class Compat {
 		return mc.gui.getChat();
 	}
 
+	/** Whether skin() places its box through the current pose itself, so it must be given the menu's own numbers. */
+	public static final boolean SKIN_FOLLOWS_POSE = true;
+
+	public static final boolean MODELS_IN_MENUS = true;
+
 	/** The screen that is open, or null. */
 	public static Screen screen(Minecraft mc) {
 		return mc.screen;
@@ -119,5 +124,16 @@ public final class Compat {
 	/** Minecraft 26.x only delivers typed letters while a text box asks for text input; a custom search bar asks the same way. */
 	public static void textInput(Object owner, boolean on) {
 		// this Minecraft version delivers typed letters to every screen without asking
+	}
+
+	/** A menu sound at a chosen pitch and loudness. */
+	public static net.minecraft.client.resources.sounds.SoundInstance uiSound(net.minecraft.core.Holder<net.minecraft.sounds.SoundEvent> sound, float pitch, float volume) {
+		return net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(sound.value(), pitch, volume);
+	}
+
+	/** Draws faces worked out by us, with the pose the models are drawn with. */
+	public static void submitQuads(MultiBufferSource buffers, PoseStack poseStack, RenderType type,
+			java.util.function.BiConsumer<PoseStack.Pose, com.mojang.blaze3d.vertex.VertexConsumer> faces) {
+		faces.accept(poseStack.last(), buffers.getBuffer(type));
 	}
 }

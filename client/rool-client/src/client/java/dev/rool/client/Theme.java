@@ -36,8 +36,26 @@ public final class Theme {
 		return i == CUSTOM ? 0xFF000000 | RoolClient.config.color("accent.custom", 0x2CDD85) : COLORS[i];
 	}
 
+	private static final float[] SHOWN = new float[3];
+	private static long shownAt;
+
+	/** The chosen colour. After another one is picked it glides there, so the whole menu is repainted softly. */
 	public static int accent() {
-		return swatch(index());
+		int target = swatch(index());
+		long now = System.nanoTime();
+		float step = shownAt == 0 ? 1f : Math.min(1f, (now - shownAt) / 1_000_000_000f * 8f);
+		shownAt = now;
+		int out = 0xFF000000;
+		for (int i = 0; i < 3; i++) {
+			int shift = 16 - i * 8;
+			int want = (target >> shift) & 0xFF;
+			SHOWN[i] += (want - SHOWN[i]) * step;
+			if (Math.abs(want - SHOWN[i]) < 0.6f) {
+				SHOWN[i] = want;
+			}
+			out |= Math.round(SHOWN[i]) << shift;
+		}
+		return out;
 	}
 
 	/** The accent blended toward the dark panel colour: 1 is the accent, 0 is the panel. */

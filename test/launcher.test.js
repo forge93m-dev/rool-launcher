@@ -107,3 +107,54 @@ test('each built Minecraft version has its own jar name, and patch versions use 
   assert.ok(bundledJar('26.2').endsWith('rool-client-mc26.2.jar'));
   assert.ok(clientSupports('26.2') && clientSupports('26.3') && clientSupports('26.1.2') && !clientSupports('26.0'));
 });
+
+/* ---- the search for the broken mod ---- */
+const { hunt, withUsers, startsFor } = require('../dist/culprit.js');
+const mod = (id, needs = [], ids = [id]) => ({ file: id + '.jar', id, name: id, ids, needs });
+/** A game that breaks when all the mods of one of `traps` are there, and never sees a mod without what it needs. */
+function fakeGame(all, traps) {
+  const seen = { starts: 0 };
+  return [seen, async (mods) => {
+    seen.starts++;
+    const ids = new Set(mods.flatMap((m) => m.ids));
+    for (const m of mods) for (const n of m.needs) assert.ok(ids.has(n) || !all.some((x) => x.ids.includes(n)), `${m.id} was started without ${n}`);
+    return traps.some((t) => t.every((id) => ids.has(id))) ? 'bad' : 'ok';
+  }];
+}
+const manyMods = () => [mod('api', [], ['api', 'api-events']), mod('lib', ['api']), ...Array.from({ length: 60 }, (_, i) => mod('m' + i, i % 3 ? ['api-events'] : i % 2 ? ['lib'] : []))];
+
+test('the search finds any single broken mod in few starts', async () => {
+  const all = manyMods();
+  for (const m of all) {
+    const [seen, game] = fakeGame(all, [[m.id]]);
+    const r = await hunt(all, [], game);
+    assert.deepStrictEqual(r.culprits.map((g) => g.map((x) => x.id)), [[m.id]]);
+    assert.ok(r.sure && seen.starts <= startsFor(all.length), `${m.id}: ${seen.starts} starts`);
+  }
+});
+
+test('the search finds two mods that only break the game together, and two that break it apart', async () => {
+  const all = manyMods();
+  for (const [a, b] of [['m3', 'm40'], ['lib', 'm8'], ['m58', 'm59'], ['m9', 'm10']]) {
+    const pair = await hunt(all, [], fakeGame(all, [[a, b]])[1]);
+    assert.deepStrictEqual(pair.culprits.map((g) => g.map((x) => x.id).sort()), [[a, b].sort()]);
+    const apart = await hunt(all, [], fakeGame(all, [['m3'], ['m40']])[1]);
+    assert.deepStrictEqual(apart.culprits.flat().map((x) => x.id).sort(), ['m3', 'm40']);
+  }
+});
+
+test('the search trusts a suspect only when the game works without it', async () => {
+  const all = manyMods();
+  const [seen, game] = fakeGame(all, [['m7']]);
+  assert.strictEqual((await hunt(all, ['m7'], game)).culprits[0][0].id, 'm7');
+  assert.strictEqual(seen.starts, 2);
+  assert.strictEqual((await hunt(all, ['m8'], fakeGame(all, [['m7']])[1])).culprits[0][0].id, 'm7');
+});
+
+test('the search says when it is not a mod', async () => {
+  const all = manyMods();
+  assert.strictEqual((await hunt(all, [], async () => 'ok')).kind, 'fine');
+  assert.strictEqual((await hunt(all, [], async () => 'bad')).kind, 'not-mods');
+  assert.strictEqual((await hunt(all, [], async () => 'unsure')).kind, 'mismatch');
+  assert.deepStrictEqual([...withUsers([all[1]], all)].slice(0, 2).map((m) => m.id), ['lib', 'm3']);
+});

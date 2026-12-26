@@ -21,7 +21,7 @@ def legacyRules11Fn = ext.legacyRules11
 def legacyRules10Fn = ext.legacyRules10
 def targets = [
 	'1.21.4': [api: '0.119.4+1.21.4', compat: 'v1_21_4', mod: '~1.21.4', java: 21, obf: true, oldGui: true, rl: true, legacy: true, replaces: ['**/StartupSplash.java', '**/mixin/ButtonSkinMixin.java', '**/mixin/ScreenBackgroundMixin.java', '**/mixin/ScreenInvoker.java']],
-	'1.21.1': [api: '0.116.19+1.21.1', compat: 'v1_21_1', mod: '~1.21.1', java: 21, obf: true, oldGui: true, rl: true, legacy: true, pre212: true, replaces: ['**/StartupSplash.java', '**/mixin/ButtonSkinMixin.java', '**/mixin/ScreenBackgroundMixin.java', '**/mixin/ScreenInvoker.java', '**/CosmeticLayer.java', '**/mixin/AvatarRenderStateMixin.java', '**/mixin/AvatarRendererMixin.java', '**/mixin/OwnNameMixin.java']],
+	'1.21.1': [api: '0.116.19+1.21.1', compat: 'v1_21_1', mod: '~1.21.1', java: 21, obf: true, oldGui: true, rl: true, legacy: true, pre212: true, replaces: ['**/StartupSplash.java', '**/mixin/ButtonSkinMixin.java', '**/mixin/ScreenBackgroundMixin.java', '**/mixin/ScreenInvoker.java', '**/CosmeticLayer.java', '**/mixin/AvatarRenderStateMixin.java', '**/mixin/AvatarRendererMixin.java', '**/mixin/OwnNameMixin.java', '**/mixin/PlayerModelMixin.java']],
 	'1.21.11': [api: '0.141.7+1.21.11', compat: 'v1_21_11', mod: '~1.21.11', java: 21, obf: true, oldGui: true, replaces: ['**/StartupSplash.java']],
 	'1.21.10': [api: '0.138.4+1.21.10', compat: 'v1_21_10', mod: '>=1.21.9 <=1.21.10', java: 21, obf: true, oldGui: true, rl: true, mid: true, replaces: ['**/StartupSplash.java', '**/mixin/ButtonSkinMixin.java']],
 	'26.4': [api: '0.169.3+26.4', compat: 'v26_4', mod: '~26.4', java: 25, newGui: true],
@@ -57,7 +57,7 @@ if (target.newGui || target.oldGui) {
 	def rewriteGui = tasks.register('rewriteGui', Sync) {
 		from('src/client/java')
 		into(rewritten)
-		inputs.property('rewriteVersion', 31) // bump when the rewrite rules below change
+		inputs.property('rewriteVersion', 33) // bump when the rewrite rules below change
 		if (target.replaces) exclude(target.replaces)
 		filter { String line ->
 			if (target.oldGui) {
@@ -66,6 +66,11 @@ if (target.newGui || target.oldGui) {
 				if (target.rl) line = line.replaceAll(/\bIdentifier\b/, 'ResourceLocation')
 				if (target.mid) line = legacyRules10Fn(line)
 				if (target.legacy) line = legacyRulesFn(line)
+                    // these versions keep the menu's transform in a 3D stack, not the flat one of later versions
+                    if (target.legacy && line.contains('pose().transformPosition(')) {
+                        line = line.replace('g.pose().transformPosition(', 'g.pose().last().pose().transformPosition(').replace(', new org.joml.Vector2f())', ', 0f, new org.joml.Vector3f())').replace('org.joml.Vector2f ', 'org.joml.Vector3f ')
+                    }
+                    if (target.legacy) line = line.replace('g.pose().identity()', 'g.pose().setIdentity()')
 				if (target.pre212) line = legacyRules11Fn(line)
 				line = line.replace('"alignWithEntity"', '"setup"')
 				if (line.contains('Lnet/minecraft/world/entity/Avatar;') || line.contains('PlayerRenderState;F)V')) return line
@@ -132,6 +137,10 @@ dependencies {
 
 	// Fabric API. This is technically optional, but you probably want it anyway.
 	add(target.obf ? "modImplementation" : "implementation", "net.fabricmc.fabric-api:fabric-api:${target.api}")
+
+	// Opens the .mp3 songs players give to the dances (LGPL, kept as its own jar inside ours)
+	implementation "javazoom:jlayer:1.0.1"
+	include "javazoom:jlayer:1.0.1"
 }
 
 processResources {

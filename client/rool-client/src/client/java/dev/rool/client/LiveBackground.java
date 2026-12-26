@@ -388,6 +388,9 @@ public final class LiveBackground {
 					}
 				}
 			}
+			// Steam writes its own folder twice, spelled differently ("d:/games/steam" and "D:\\Games\\Steam"), so each
+			// wallpaper is taken only once, by its Workshop number
+			java.util.Set<String> seen = new java.util.HashSet<>();
 			for (Path lib : libraries) {
 				Path content = lib.resolve("steamapps").resolve("workshop").resolve("content").resolve("431960");
 				if (!Files.isDirectory(content)) {
@@ -396,7 +399,7 @@ public final class LiveBackground {
 				try (Stream<Path> dirs = Files.list(content)) {
 					for (Path dir : (Iterable<Path>) dirs::iterator) {
 						Path project = dir.resolve("project.json");
-						if (!Files.exists(project)) {
+						if (!Files.exists(project) || !seen.add(dir.getFileName().toString())) {
 							continue;
 						}
 						com.google.gson.JsonObject o = com.google.gson.JsonParser.parseString(Files.readString(project)).getAsJsonObject();
