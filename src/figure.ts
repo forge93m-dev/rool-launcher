@@ -6,7 +6,7 @@ import path from 'path';
  * What the character on the home page wears and does. Models, pictures and emotes are the game's own: they come from the
  * cosmetics server and are kept on disk, so that the character looks the same without a connection.
  */
-export type Slot = 'cape' | 'wings' | 'hat' | 'extra';
+export type Slot = 'cape' | 'wings' | 'hat' | 'face' | 'body' | 'hands' | 'feet' | 'extra';
 export interface Worn {
   id: string;
   picture: string; // data URL
@@ -16,7 +16,7 @@ export interface Worn {
 }
 export type Outfit = Partial<Record<Slot, Worn>>;
 
-const SLOTS: Slot[] = ['cape', 'wings', 'hat', 'extra'];
+const SLOTS: Slot[] = ['cape', 'wings', 'hat', 'face', 'body', 'hands', 'feet', 'extra'];
 const ID = /^[a-z0-9_-]{1,32}$/;
 const MAX = 2_000_000;
 

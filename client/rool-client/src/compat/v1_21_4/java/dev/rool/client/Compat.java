@@ -62,6 +62,9 @@ public final class Compat {
 			com.mojang.blaze3d.platform.Lighting.setupForEntityInInventory();
 			model.renderToBuffer(ps, buffers.getBuffer(model.renderType(texture)), 15728880, net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY);
 		});
+		// what the menu draws next (buttons, names) belongs on top of the model, not inside it
+		com.mojang.blaze3d.systems.RenderSystem.depthMask(true);
+		com.mojang.blaze3d.systems.RenderSystem.clear(256);
 		g.disableScissor();
 	}
 

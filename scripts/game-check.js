@@ -1,5 +1,6 @@
 // Starts the game with Rool Client in a throw-away instance, lets the built-in self-test run, and prints what it logged.
 //   npm run check:game                      the HUD / menu / cape test
+//   npm run check:game -- --cosmetics --sets  wears every outfit of server/data/models: walking, sneaking, dancing, in the menu (--menu: only the menu)
 //   npm run check:game -- --cosmetics       picks a cape, wings and a hat through a local cosmetics server
 // Needs: npm run build, npm run build:client, and one instance that already has Fabric API in its mods folder
 // (start a Rool Client profile once from the launcher, then pass its folder with --dir, default: the first profile).
@@ -40,12 +41,13 @@ async function main() {
     const fixtures = path.join(__dirname, '..', 'test', 'fixtures');
     fs.mkdirSync(path.join(data, 'models'), { recursive: true });
     for (const f of fs.existsSync(fixtures) ? fs.readdirSync(fixtures) : []) if (f.endsWith('.bbmodel')) fs.copyFileSync(path.join(fixtures, f), path.join(data, 'models', f));
+    if (args.includes('--sets')) for (const d of ['models', 'emotes']) if (fs.existsSync(path.join(path.resolve(flag('server') || path.join(__dirname, '..', 'server')), 'data', d))) fs.cpSync(path.join(path.resolve(flag('server') || path.join(__dirname, '..', 'server')), 'data', d), path.join(data, d), { recursive: true });
     // announce a newer client so the About page shows the update notice
     fs.writeFileSync(path.join(data, 'updates.json'), JSON.stringify({ launcher: { version: '0.1.0' }, client: { version: '9.9.9' } }));
-    server = require('../server/index.js').server;
+    server = require(path.resolve(flag('server') || path.join(__dirname, '..', 'server'), 'index.js')).server;
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     const base = 'http://127.0.0.1:' + server.address().port;
-    jvm += (args.includes('--cosmenu') ? '' : ' -Droolclient.cosmetictest=true') + ` -Drool.cosmetics=${base}`;
+    jvm += (args.includes('--cosmenu') ? '' : args.includes('--sets') ? ' -Droolclient.settest=' + (args.includes('--menu') ? 'menu' : 'true') : ' -Droolclient.cosmetictest=true') + ` -Drool.cosmetics=${base}`;
   }
   const lines = [];
   const launcher = new Launcher(path.join(root, 'minecraft'), {
@@ -63,7 +65,7 @@ async function main() {
       }
     },
   });
-  launcher.play({ versionId: mcVersion, loader: 'fabric', gameDir: dir, username: 'Player', ramMin: 512, ramMax: 3072, javaPath: '', jvmArgs: jvm });
+  launcher.play({ versionId: mcVersion, loader: 'fabric', gameDir: dir, username: 'Player', ramMin: 512, ramMax: Number(flag('ram')) || 3072, javaPath: '', jvmArgs: jvm });
 }
 main().catch((e) => {
   console.error(e);

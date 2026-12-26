@@ -1,0 +1,74 @@
+{
+  "Samurai": [
+    "hat-samurai-helmet",
+    "face-menpo",
+    "body-samurai-armor",
+    "hands-samurai-bracers",
+    "feet-samurai-sandals",
+    "back-twin-swords",
+    "extra-sakura-petals"
+  ],
+  "Astronaut": [
+    "hat-space-helmet",
+    "face-respirator",
+    "body-spacesuit",
+    "hands-space-gloves",
+    "feet-rocket-boots",
+    "back-space-pack",
+    "extra-ufo"
+  ],
+  "Pirate": [
+    "hat-pirate-hat",
+    "face-eyepatch",
+    "body-pirate-coat",
+    "hands-pirate-hook",
+    "feet-pirate-boots",
+    "back-treasure-chest",
+    "extra-crab"
+  ],
+  "Winter": [
+    "hat-santa-hat",
+    "face-santa-beard",
+    "body-santa-coat",
+    "hands-mittens",
+    "feet-felt-boots",
+    "back-gift-sack",
+    "extra-snowman"
+  ],
+  "Kitty": [
+    "hat-cat-hood",
+    "face-cat-mask",
+    "body-cat-hoodie",
+    "hands-cat-paws",
+    "feet-cat-sneakers",
+    "back-cat-tail",
+    "extra-yarn-ball"
+  ],
+  "Kitsune": [
+    "hat-kitsune-hair",
+    "face-fox-mask",
+    "body-black-kimono",
+    "hands-kimono-sleeves",
+    "feet-geta",
+    "back-nine-tails",
+    "extra-foxfire"
+  ],
+  "Rocker": [
+    "hat-mohawk",
+    "face-bandana",
+    "body-leather-jacket",
+    "hands-spiked-gloves",
+    "feet-rocker-boots",
+    "back-guitar",
+    "extra-music-notes"
+  ],
+  "Fairy": [
+    "hat-flower-tiara",
+    "face-fairy-ears",
+    "body-fairy-dress",
+    "hands-fairy-gloves",
+    "feet-winged-boots",
+    "back-fairy-wings",
+    "extra-fireflies"
+  ]
+}

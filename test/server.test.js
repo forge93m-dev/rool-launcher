@@ -26,7 +26,7 @@ const call = async (method, p, body) => {
 
 test('the catalog lists a cape, something for the back, the head and the shoulder, and moving capes say how many frames they have', async () => {
   const { body } = await call('GET', '/v1/catalog');
-  assert.deepStrictEqual([...new Set(body.map((c) => c.type))].sort(), ['cape', 'extra', 'hat', 'wings']);
+  assert.deepStrictEqual([...new Set(body.map((c) => c.type))].sort(), ['body', 'cape', 'extra', 'face', 'feet', 'hands', 'hat', 'wings']);
   const moving = body.find((c) => c.frames > 1);
   assert.ok(moving && moving.frameMs > 0);
 });
@@ -175,4 +175,17 @@ test('dancing along keeps the time of whoever began', async () => {
 test('updates endpoint answers', async () => {
   const { body } = await call('GET', '/v1/updates');
   assert.ok(body.launcher.version && body.client.version);
+});
+
+test('a whole outfit is offered as a set, is put on in one request, and every item has a model', async () => {
+  const { body } = await call('GET', '/v1/catalog');
+  const kitsune = body.filter((c) => c.set === 'Kitsune');
+  assert.deepStrictEqual(kitsune.map((c) => c.type).sort(), ['body', 'extra', 'face', 'feet', 'hands', 'hat', 'wings']);
+  for (const c of body.filter((i) => i.set)) assert.ok((await call('GET', `/v1/model/${c.id}.json`)).body.cubes.length, c.id);
+  const worn = Object.fromEntries(kitsune.map((c) => [c.type, c.id]));
+  assert.strictEqual((await call('PUT', '/v1/me', { name: 'Fox_one', worn: { ...worn, cape: null } })).status, 200);
+  assert.deepStrictEqual((await call('GET', '/v1/players?names=Fox_one')).body.Fox_one, worn);
+  const off = Object.fromEntries(Object.keys(worn).map((slot) => [slot, null]));
+  assert.strictEqual((await call('PUT', '/v1/me', { name: 'Fox_one', worn: off })).status, 200);
+  assert.ok(!Object.keys((await call('GET', '/v1/players?names=Fox_one')).body.Fox_one || {}).length);
 });

@@ -57,7 +57,7 @@ if (target.newGui || target.oldGui) {
 	def rewriteGui = tasks.register('rewriteGui', Sync) {
 		from('src/client/java')
 		into(rewritten)
-		inputs.property('rewriteVersion', 33) // bump when the rewrite rules below change
+		inputs.property('rewriteVersion', 34) // bump when the rewrite rules below change
 		if (target.replaces) exclude(target.replaces)
 		filter { String line ->
 			if (target.oldGui) {

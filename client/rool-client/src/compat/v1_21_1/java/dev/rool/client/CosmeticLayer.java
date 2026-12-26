@@ -42,6 +42,8 @@ public final class CosmeticLayer extends RenderLayer<AbstractClientPlayer, Playe
 			Compat.submitQuads(buffers, poseStack, RenderType.entityTranslucent(player.getSkin().texture()), (pose, out) -> mesh.draw(pose, out, light, overlay));
 			worn(poseStack, buffers, light, overlay, state, emote, name, "hat");
 			worn(poseStack, buffers, light, overlay, state, emote, name, "wings");
+			worn(poseStack, buffers, light, overlay, state, emote, name, "face");
+			clothes(poseStack, buffers, light, overlay, state, name);
 			extra(poseStack, buffers, light, overlay, state, name);
 			return;
 		}
@@ -50,6 +52,13 @@ public final class CosmeticLayer extends RenderLayer<AbstractClientPlayer, Playe
 		if (wings != null) {
 			var custom = custom(wingId);
 			Compat.submitModel(buffers, custom != null ? custom : CosmeticModels.wings(), state, poseStack, type(wingId, wings), light, overlay, 0);
+		}
+		clothes(poseStack, buffers, light, overlay, state, name);
+		String faceId = CapeStore.wornBy(name, "face");
+		ResourceLocation face = CapeStore.textureFor(faceId);
+		var mask = face == null ? null : custom(faceId);
+		if (mask != null) {
+			Compat.submitModel(buffers, mask, state, poseStack, type(faceId, face), light, overlay, 0);
 		}
 		extra(poseStack, buffers, light, overlay, state, name);
 		String hatId = CapeStore.wornBy(name, "hat");
@@ -79,6 +88,17 @@ public final class CosmeticLayer extends RenderLayer<AbstractClientPlayer, Playe
 		}
 		Compat.submitModel(buffers, model, state, poseStack, type(id, texture), light, overlay, 0);
 		poseStack.popPose();
+	}
+
+	/** What is worn on the body, the hands and the feet: it follows the arms and legs, also during an emote. */
+	private static void clothes(PoseStack poseStack, MultiBufferSource buffers, int light, int overlay, PlayerRenderState state, String name) {
+		for (String slot : new String[] {"body", "hands", "feet"}) {
+			String id = CapeStore.wornBy(name, slot);
+			ResourceLocation texture = CapeStore.textureFor(id);
+			if (texture != null && CustomModels.has(id)) {
+				Compat.submitModel(buffers, rig(id), state, poseStack, type(id, texture), light, overlay, 0);
+			}
+		}
 	}
 
 	/** What sits on the shoulder or goes around the player, also during an emote. */

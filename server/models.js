@@ -9,6 +9,10 @@
 //   named glow makes the whole model shine (fullbright), also in the dark: "bob_glow" floats and glows.
 //   For animals: breathe swells gently, look turns a head now and then (ear and blink groups inside it twitch and
 //   close), tail1..tail4 sway one after another. The hinge of each is the pivot of the group's first cube.
+//   face-<name>.bbmodel   a mask or a beard, attached to the head like a hat
+//   body-, hands-, feet-<name>.bbmodel  clothes; like extra, each cube in a group named after the part it follows. What is
+//                         below the elbow (y = -6) or the knee (y = -18) bends with it in emotes, so cut long boxes there
+//   sets.json             whole outfits: {"Samurai": ["hat-samurai-helmet", "face-menpo", ...]}
 //   extra-<name>.bbmodel  anything on the body: put each cube in a group named after the part it follows (head, body,
 //                         left_arm, right_arm, left_leg, right_leg); a cube outside every group follows the body
 // The model must be a Blockbench "Generic Model" with cubes only and one embedded texture.
@@ -148,7 +152,18 @@ function parseBbmodel(text, attach) {
   return { attach, width, height, cubes, png };
 }
 
-/** Scans the models folder. Returns [{id, name, type, model, png}]; files that cannot be used are listed in `problems`. */
+/** What a file name starts with: the id's prefix, the slot and what the model hangs on. */
+const KINDS = {
+  hat: ['m-', 'hat', 'head'],
+  face: ['f-', 'face', 'head'],
+  back: ['w-', 'wings', 'back'],
+  body: ['b-', 'body', 'body'],
+  hands: ['h-', 'hands', 'body'],
+  feet: ['s-', 'feet', 'body'],
+  extra: ['x-', 'extra', 'body'],
+};
+
+/** Scans the models folder. Returns [{id, name, type, set, model, png}]; files that cannot be used are listed in `problems`. */
 function scan(dir) {
   const items = [];
   const problems = [];
@@ -158,20 +173,28 @@ function scan(dir) {
   } catch {
     return { items, problems };
   }
+  const setOf = new Map();
+  try {
+    const file = path.join(dir, 'sets.json');
+    if (fs.existsSync(file)) for (const [name, list] of Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')))) for (const f of list) setOf.set(f, name);
+  } catch (e) {
+    problems.push(`sets.json: ${e.message}`);
+  }
   for (const file of files) {
-    const m = /^(hat|back|extra)-([a-z0-9_-]{1,24})\.bbmodel$/i.exec(file);
+    const m = /^(hat|face|back|body|hands|feet|extra)-([a-z0-9_-]{1,24})\.bbmodel$/i.exec(file);
     if (!m) {
-      problems.push(`${file}: the name must look like hat-name.bbmodel, back-name.bbmodel or extra-name.bbmodel`);
+      problems.push(`${file}: the name must start with ${Object.keys(KINDS).map((k) => k + '-').join(', ')} and end with .bbmodel`);
       continue;
     }
-    const kind = m[1].toLowerCase();
-    const id = { hat: 'm-', back: 'w-', extra: 'x-' }[kind] + m[2].toLowerCase();
+    const [prefix, type, attach] = KINDS[m[1].toLowerCase()];
+    const id = prefix + m[2].toLowerCase();
     try {
-      const model = parseBbmodel(fs.readFileSync(path.join(dir, file), 'utf8'), { hat: 'head', back: 'back', extra: 'body' }[kind]);
+      const model = parseBbmodel(fs.readFileSync(path.join(dir, file), 'utf8'), attach);
       const png = model.png;
       delete model.png;
       const name = m[2].replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase());
-      items.push({ id, name, type: { hat: 'hat', back: 'wings', extra: 'extra' }[kind], model, png });
+      const set = setOf.get(file.slice(0, -'.bbmodel'.length).toLowerCase());
+      items.push({ id, name, type, ...(set ? { set } : {}), model, png });
     } catch (e) {
       problems.push(`${file}: ${e.message}`);
     }

@@ -320,6 +320,18 @@ public final class LocalSkin {
 		return skin(DefaultPlayerSkin.get(user.getProfileId()));
 	}
 
+	/** The picture of the player's own skin: the chosen file, or one of the game's own skins. Null when it cannot be read. */
+	static CapeStore.Pixels pixels(Identifier id) {
+		boolean own = texture != null && texture.texturePath().equals(id);
+		try (java.io.InputStream in = own ? Files.newInputStream(Path.of(chosen)) : Minecraft.getInstance().getResourceManager().open(id);
+			NativeImage image = NativeImage.read(in)) {
+			return image.getWidth() == 64 && image.getHeight() == 64 ? CapeStore.Pixels.of(image) : null;
+		} catch (Exception e) {
+			RoolClient.LOGGER.debug("Could not read the skin {}: {}", id, e.toString());
+			return null;
+		}
+	}
+
 	/** A small texture of a skin file for the picker. Loaded once. */
 	public static ClientAsset.ResourceTexture thumb(Entry e) {
 		String key = e.file().toAbsolutePath().toString();

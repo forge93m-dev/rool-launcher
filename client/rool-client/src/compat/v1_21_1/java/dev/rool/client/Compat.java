@@ -65,6 +65,9 @@ public final class Compat {
 		g.flush();
 		com.mojang.blaze3d.platform.Lighting.setupFor3DItems();
 		com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+		// what the menu draws next (buttons, names) belongs on top of the model, not inside it
+		com.mojang.blaze3d.systems.RenderSystem.depthMask(true);
+		com.mojang.blaze3d.systems.RenderSystem.clear(256, false);
 		g.disableScissor();
 	}
 

@@ -32,10 +32,14 @@ public final class CapeStore {
 	private static final String SERVER = trim(System.getProperty("rool.cosmetics"));
 	private static final HttpClient HTTP = SERVER == null ? null : HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
 	private static final Gson GSON = new Gson();
+	private static final Gson NULLS = new com.google.gson.GsonBuilder().serializeNulls().create();
 	private static final String ID = "[a-z0-9_-]{1,32}";
 
 	/** One thing the server offers. A moving cape has several frames. */
-	public record Item(String id, String name, String type, int frames, int frameMs, boolean model) {}
+	public record Item(String id, String name, String type, int frames, int frameMs, boolean model, String set) {}
+
+	/** Everything that can be worn at the same time. */
+	static final List<String> SLOTS = List.of("cape", "wings", "hat", "face", "body", "hands", "feet", "extra");
 
 	/** lower-case player name -> slot -> cosmetic id */
 	private static final Map<String, Map<String, String>> WORN = new ConcurrentHashMap<>();
@@ -85,7 +89,7 @@ public final class CapeStore {
 		return HTTP != null;
 	}
 
-	/** The id this player wears in a slot ("cape", "wings", "hat" or "extra"), or null. */
+	/** The id this player wears in one of the SLOTS, or null. */
 	public static String wornBy(String name, String slot) {
 		if (name == null) {
 			return null;
@@ -129,11 +133,11 @@ public final class CapeStore {
 				JsonObject o = e.getAsJsonObject();
 				String id = o.get("id").getAsString();
 				String type = o.get("type").getAsString();
-				if (id.matches(ID) && (type.equals("cape") || type.equals("wings") || type.equals("hat") || type.equals("extra"))) {
+				if (id.matches(ID) && SLOTS.contains(type)) {
 					int frames = o.has("frames") ? Math.max(1, Math.min(32, o.get("frames").getAsInt())) : 1;
 					int ms = o.has("frameMs") ? o.get("frameMs").getAsInt() : 100;
 					boolean model = o.has("model") && o.get("model").getAsBoolean();
-					Item item = new Item(id, o.get("name").getAsString(), type, frames, ms, model);
+					Item item = new Item(id, o.get("name").getAsString(), type, frames, ms, model, o.has("set") ? o.get("set").getAsString() : null);
 					ITEMS.put(id, item);
 					list.add(item);
 				}
@@ -169,36 +173,46 @@ public final class CapeStore {
 		t.start();
 	}
 
-	/**
-	 * Puts something on (or takes it off with a null id) for the local player. The change shows at once and
-	 * is sent to the server in the background; if the server refuses it, the old look comes back.
-	 */
+	/** Puts something on (or takes it off with a null id) for the local player. */
 	public static void choose(String slot, String id) {
+		Map<String, String> one = new java.util.HashMap<>();
+		one.put(slot, id);
+		choose(one);
+	}
+
+	/**
+	 * Changes several slots at once (a null id takes off what is there). The change shows at once and is sent to the
+	 * server in the background; if the server refuses it, the old look comes back.
+	 */
+	public static void choose(Map<String, String> changes) {
 		if (!canChoose()) {
 			return;
 		}
 		String me = Minecraft.getInstance().getUser().getName();
 		Map<String, String> mine = WORN.computeIfAbsent(me.toLowerCase(Locale.ROOT), k -> new ConcurrentHashMap<>());
-		String before = mine.get(slot);
-		OWN.put(slot, new Object[] {id == null ? "" : id, System.currentTimeMillis() + 20_000});
-		if (id == null) {
-			mine.remove(slot);
-		} else {
-			mine.put(slot, id);
+		Map<String, String> before = new java.util.HashMap<>();
+		JsonObject worn = new JsonObject();
+		for (var e : changes.entrySet()) {
+			String slot = e.getKey();
+			String id = e.getValue();
+			before.put(slot, mine.get(slot));
+			OWN.put(slot, new Object[] {id == null ? "" : id, System.currentTimeMillis() + 20_000});
+			if (id == null) {
+				mine.remove(slot);
+				worn.add(slot, com.google.gson.JsonNull.INSTANCE);
+			} else {
+				mine.put(slot, id);
+				worn.addProperty(slot, id);
+			}
 		}
 		Thread t = new Thread(() -> {
 			try {
 				JsonObject body = new JsonObject();
 				body.addProperty("name", me);
-				body.addProperty("slot", slot);
-				if (id == null) {
-					body.add("id", com.google.gson.JsonNull.INSTANCE);
-				} else {
-					body.addProperty("id", id);
-				}
+				body.add("worn", worn);
 				HttpRequest req = signed(HttpRequest.newBuilder(URI.create(SERVER + "/v1/me"))).timeout(Duration.ofSeconds(8))
 					.header("Content-Type", "application/json")
-					.PUT(HttpRequest.BodyPublishers.ofString(GSON.toJson(body))).build();
+					.PUT(HttpRequest.BodyPublishers.ofString(NULLS.toJson(body))).build();
 				HttpResponse<String> res = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
 				if (res.statusCode() == 403) {
 					refused = me;
@@ -207,17 +221,56 @@ public final class CapeStore {
 					throw new IllegalStateException("server answered " + res.statusCode());
 				}
 			} catch (Exception e) {
-				RoolClient.LOGGER.warn("Could not save the {} choice: {}", slot, e.toString());
-				OWN.remove(slot);
-				if (before == null) {
-					mine.remove(slot);
-				} else {
-					mine.put(slot, before);
+				RoolClient.LOGGER.warn("Could not save the {} choice: {}", changes.keySet(), e.toString());
+				for (var b : before.entrySet()) {
+					OWN.remove(b.getKey());
+					if (b.getValue() == null) {
+						mine.remove(b.getKey());
+					} else {
+						mine.put(b.getKey(), b.getValue());
+					}
 				}
 			}
 		}, "roolclient-cosmetics-save");
 		t.setDaemon(true);
 		t.start();
+	}
+
+	/** The outfits the server offers: name -> its items, in the server's order. */
+	public static Map<String, List<Item>> sets() {
+		Map<String, List<Item>> out = new java.util.LinkedHashMap<>();
+		for (Item item : catalog) {
+			if (item.set() != null) {
+				out.computeIfAbsent(item.set(), k -> new java.util.ArrayList<>()).add(item);
+			}
+		}
+		return out;
+	}
+
+	/** A picture of an item as numbers, to be put together with others into one (see Dressed). */
+	record Pixels(int width, int height, int[] colors) {
+		static Pixels of(NativeImage image) {
+			int[] c = new int[image.getWidth() * image.getHeight()];
+			for (int y = 0; y < image.getHeight(); y++) {
+				for (int x = 0; x < image.getWidth(); x++) {
+					c[y * image.getWidth() + x] = image.getPixel(x, y);
+				}
+			}
+			return new Pixels(image.getWidth(), image.getHeight(), c);
+		}
+	}
+
+	private static final Map<String, Pixels> PIXELS = new ConcurrentHashMap<>();
+
+	/** The picture of a loaded item (all frames below each other), or null. */
+	static Pixels pixels(String id) {
+		return id == null || !TEXTURES.containsKey(id) ? null : PIXELS.get(id);
+	}
+
+	/** Which frame of a moving cape is showing. */
+	static int frame(String id) {
+		Item item = ITEMS.get(id);
+		return item == null || item.frames() < 2 ? 0 : (int) ((System.currentTimeMillis() / Math.max(20, item.frameMs())) % item.frames());
 	}
 
 	/** Called every client tick: refreshes who wears what when the player list changes, and now and then. */
@@ -316,7 +369,7 @@ public final class CapeStore {
 		for (String key : obj.keySet()) {
 			Map<String, String> w = new ConcurrentHashMap<>();
 			JsonObject slots = obj.getAsJsonObject(key);
-			for (String slot : new String[] {"cape", "wings", "hat", "extra"}) {
+			for (String slot : SLOTS) {
 				if (slots.has(slot) && slots.get(slot).isJsonPrimitive()) {
 					String id = slots.get(slot).getAsString();
 					if (id.matches(ID)) {
@@ -351,6 +404,7 @@ public final class CapeStore {
 				strip.close();
 				return;
 			}
+			PIXELS.put(id, Pixels.of(strip));
 			// Each frame becomes its own 64x32 texture, so the cape and the models can use them unchanged.
 			NativeImage[] images = new NativeImage[frames];
 			for (int f = 0; f < frames; f++) {
@@ -398,6 +452,7 @@ public final class CapeStore {
 			image.close();
 			return;
 		}
+		PIXELS.put(item.id(), Pixels.of(image));
 		Minecraft mc = Minecraft.getInstance();
 		mc.execute(() -> {
 			Identifier tex = Identifier.fromNamespaceAndPath("roolclient", "cosmetic/" + item.id() + "/0");

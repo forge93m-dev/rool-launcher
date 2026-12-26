@@ -362,6 +362,89 @@ public class RoolClient implements ClientModInitializer {
 		}
 	}
 
+	// Developer check (-Droolclient.settest=true with -Droolclient.capetest=<world>): wears every outfit of the server, one
+	// after another; takes a picture walking, sneaking and dancing in each, then one of every tab of the Cosmetics page.
+	private static void setTest(Minecraft mc) {
+		int each = 100;
+		String[] tabs = {"set", "cape", "wings", "hat", "face", "body", "hands", "feet", "extra"};
+		if (capeTicks == 1) {
+			CapeStore.loadCatalog();
+			mc.options.pauseOnLostFocus = false;
+		}
+		var sets = new java.util.ArrayList<>(CapeStore.sets().entrySet());
+		int at = capeTicks - 100;
+		if (at >= 0 && "menu".equals(System.getProperty("roolclient.settest"))) { // only the menu, wearing the first outfit
+			at += sets.size() * each - 1;
+			if (at == sets.size() * each - 1) {
+				java.util.Map<String, String> wear = new java.util.HashMap<>();
+				(sets.size() > 4 ? sets.get(4).getValue() : CapeStore.catalog()).forEach(item -> wear.put(item.type(), item.id()));
+				CapeStore.choose(wear);
+				return;
+			}
+		}
+		if (at < 0) {
+			return;
+		}
+		int n = at / each;
+		int t = at % each;
+		if (n < sets.size()) {
+			if (t == 0) {
+				EmoteStore.stop();
+				java.util.Map<String, String> wear = new java.util.HashMap<>();
+				sets.get(n).getValue().forEach(item -> wear.put(item.type(), item.id()));
+				CapeStore.choose(wear);
+				LOGGER.info("Cosmetic test: outfit {} of {} things, {} fps", sets.get(n).getKey(), wear.size(), mc.getFps());
+				mc.options.setCameraType(n % 2 == 0 ? net.minecraft.client.CameraType.THIRD_PERSON_FRONT : net.minecraft.client.CameraType.THIRD_PERSON_BACK);
+			}
+			if (t == 20 && mc.player.onGround()) {
+				mc.player.setYRot(mc.player.getYRot() + 180); // back and forth
+			}
+			mc.options.keyUp.setDown(t >= 22 && t < 40);
+			mc.options.keyShift.setDown(t >= 42 && t < 60);
+			if (t == 62) {
+				var dances = EmoteStore.emotes();
+				if (!dances.isEmpty()) {
+					EmoteStore.play(dances.get(n % dances.size()).id);
+				}
+			}
+			if (t == 35 || t == 56 || t == 95) {
+				Compat.shot(mc);
+			}
+			return;
+		}
+		at -= sets.size() * each;
+		if (at == 0) {
+			EmoteStore.stop();
+			LOGGER.info("Cosmetic test: menu after {} fps", mc.getFps());
+			mc.getWindow().setWindowed(1280, 720);
+			RoolMenuScreen menu = new RoolMenuScreen(null);
+			mc.setScreenAndShow(menu);
+			menu.debugShow(1, null, null);
+		}
+		int page = at / 40;
+		if (page < tabs.length + 5) {
+			if (at % 40 == 1 && Compat.screen(mc) instanceof RoolMenuScreen menu) {
+				if (page < tabs.length) {
+					menu.debugCosmeticSlot(tabs[page]);
+				} else if (page < tabs.length + 3) {
+					menu.debugCosmeticSlot(page == tabs.length + 2 ? "wings" : "set");
+					menu.debugScroll(2);
+					CosmeticPreview.move = CosmeticPreview.Move.values()[page - tabs.length + 1];
+				} else if (page == tabs.length + 3) {
+					menu.debugTurn(70, 5);
+				} else {
+					menu.debugShow(8, null, null);
+				}
+			}
+			if (at % 40 == 38) {
+				Compat.shot(mc);
+				LOGGER.info("Cosmetic test: page {} at {} fps", page, mc.getFps());
+			}
+		} else if (at == (tabs.length + 5) * 40 + 20) {
+			mc.stop();
+		}
+	}
+
 	private static void capeTest(Minecraft mc) {
 		freshTick(mc);
 		if (!capeOpened) {
@@ -397,6 +480,10 @@ public class RoolClient implements ClientModInitializer {
 			return;
 		}
 		capeTicks++;
+		if (System.getProperty("roolclient.settest") != null) {
+			setTest(mc);
+			return;
+		}
 		if (Boolean.getBoolean("roolclient.nametest")) {
 			// Developer check: your own name above you in third person, at normal and at bigger size.
 			if (capeTicks == 1) {

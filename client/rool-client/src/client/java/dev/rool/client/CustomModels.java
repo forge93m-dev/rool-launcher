@@ -85,7 +85,7 @@ public final class CustomModels {
 		return b;
 	}
 
-	private static float[] arr(JsonArray a) {
+	static float[] arr(JsonArray a) {
 		float[] r = new float[a.size()];
 		for (int i = 0; i < r.length; i++) {
 			r[i] = a.get(i).getAsFloat();
@@ -104,9 +104,15 @@ public final class CustomModels {
 	 */
 	public static ModelPart build(String id, java.util.function.IntPredicate shown) {
 		JsonObject o = RAW.get(id);
-		if (o == null) {
-			return null;
-		}
+		return o == null ? null : build(o, shown);
+	}
+
+	/** The raw description of a model, or null. */
+	static JsonObject raw(String id) {
+		return id == null ? null : RAW.get(id);
+	}
+
+	static ModelPart build(JsonObject o, java.util.function.IntPredicate shown) {
 		float texW = o.get("width").getAsFloat();
 		float texH = o.get("height").getAsFloat();
 		Map<String, ModelPart> children = new java.util.LinkedHashMap<>();
@@ -697,7 +703,7 @@ public final class CustomModels {
 	}
 
 	private static ModelPart partOf(net.minecraft.client.model.player.PlayerModel d, String name) {
-		return switch (name) {
+		return switch (name.endsWith("2") ? name.substring(0, name.length() - 1) : name) {
 			case "head" -> d.head;
 			case "right_arm" -> d.rightArm;
 			case "left_arm" -> d.leftArm;
@@ -707,7 +713,24 @@ public final class CustomModels {
 		};
 	}
 
-	private static final String[] PARTS = {"head", "body", "right_arm", "left_arm", "right_leg", "left_leg"};
+	private static final String[] PARTS = {"head", "body", "right_arm", "left_arm", "right_leg", "left_leg", "right_arm2", "left_arm2", "right_leg2", "left_leg2"};
+	/** Where the bones of an emote (see BONES in Rig) turn while the player just stands. */
+	private static final float[][] REST = {{0, 0, 0}, {0, 0, 0}, {-6, 2, 0}, {6, 2, 0}, {-2, 12, 0}, {2, 12, 0}, {-6, 6, 0}, {6, 6, 0}, {-2, 18, 0}, {2, 18, 0}};
+
+	/** The body part a cube follows. What is below the elbow or the knee (a glove, a boot) has a part of its own: emotes bend there. */
+	private static String partOf(JsonObject cube) {
+		String part = cube.has("part") ? cube.get("part").getAsString() : "body";
+		if (part.endsWith("_arm") || part.endsWith("_leg")) {
+			float middle = (arr(cube.getAsJsonArray("from"))[1] + arr(cube.getAsJsonArray("to"))[1]) / 2f;
+			return middle < (part.endsWith("_arm") ? -6f : -18f) ? part + "2" : part;
+		}
+		return part;
+	}
+
+	/** The bone of an emote (see Rig.BONES) a cube follows. */
+	static int boneOf(JsonObject cube) {
+		return Rig.BONES[java.util.Arrays.asList(PARTS).indexOf(partOf(cube))];
+	}
 
 	/** An item whose cubes follow the body part named by their Blockbench group. */
 	public static Rig buildRig(String id) {
@@ -728,7 +751,7 @@ public final class CustomModels {
 			net.minecraft.client.model.geom.PartPose pivot = partOf(d, part).getInitialPose();
 			java.util.function.IntPredicate here = n -> {
 				JsonObject c = all.get(n).getAsJsonObject();
-				return DragonPet.flame(c) == flames && part.equals(c.has("part") ? c.get("part").getAsString() : "body");
+				return DragonPet.flame(c) == flames && part.equals(partOf(c));
 			};
 			Map<String, ModelPart> inside = new java.util.LinkedHashMap<>();
 			if (java.util.stream.IntStream.range(0, all.size()).anyMatch(here)) {
@@ -774,7 +797,9 @@ public final class CustomModels {
 			net.minecraft.client.model.player.PlayerModel d = driver();
 			d.setupAnim(state);
 			for (String part : PARTS) {
-				bodyParts.get(part).loadPose(partOf(d, part).storePose());
+				ModelPart p = bodyParts.get(part);
+				p.xScale = p.yScale = p.zScale = 1f; // an emote may have left the head larger
+				p.loadPose(partOf(d, part).storePose());
 			}
 			// a pet on the shoulder makes way for a turning head and a swinging arm
 			Pet.headTurn = d.head.yRot;
@@ -787,14 +812,26 @@ public final class CustomModels {
 		}
 
 		/** The bones of an emote that carry PARTS. */
-		private static final int[] BONES = {0, 1, 2, 4, 6, 8};
+		private static final int[] BONES = {0, 1, 2, 4, 6, 8, 3, 5, 7, 9};
 
 		/** During an emote: a pet does its own part in it, anything else goes along with the dancing body. */
 		private void dance(EmoteStore.Emote emote, long ms, float seconds) {
 			float[] at = new float[7];
 			for (int i = 0; i < PARTS.length; i++) {
 				emote.sample(ms, BONES[i], at);
-				put(bodyParts.get(PARTS[i]), at);
+				ModelPart part = bodyParts.get(PARTS[i]);
+				if (i > 1) { // the cubes are placed around the game's own pivot, which is not where the emote's bone turns
+					var pivot = part.getInitialPose();
+					org.joml.Vector3f off = new org.joml.Quaternionf(at[3], at[4], at[5], at[6]).normalize()
+						.transform(new org.joml.Vector3f(pivot.x() - REST[i][0], pivot.y() - REST[i][1], pivot.z() - REST[i][2]));
+					at[0] += off.x;
+					at[1] += off.y;
+					at[2] += off.z;
+				}
+				put(part, at);
+				if (i == 0 && !isPet(id)) {
+					part.xScale = part.yScale = part.zScale = emote.headScale;
+				}
 			}
 			if (isPet(id)) {
 				Pet.feel = petFeels(emote, ms, at);
@@ -831,7 +868,7 @@ public final class CustomModels {
 	}
 
 	/** Writes where a pet is during an emote, and returns what Pet.feel is then. */
-	private static float[] petFeels(EmoteStore.Emote emote, long ms, float[] at) {
+	static float[] petFeels(EmoteStore.Emote emote, long ms, float[] at) {
 		if (emote.extra) { // made with room for a pet, or for this very pet
 			emote.sampleWorn(ms, emote.takes, false, at);
 			return "pet".equals(emote.takes) ? emote.feel(ms) : null;

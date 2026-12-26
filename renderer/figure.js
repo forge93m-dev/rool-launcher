@@ -961,6 +961,12 @@ const DANCES = ['california', 'ratdance', 'boat', 'zany', 'jersey', 'oldman', 't
 const HELLOS = ['wave', 'sixseven', 'bow', 'backflip'];
 const PETTING = { 'x-owl': 'petowl', 'x-parrot': 'petparrot', 'x-babydragon': 'petdragon' };
 const RIGGED = [['head', 0], ['body', 1], ['right_arm', 2], ['left_arm', 4], ['right_leg', 6], ['left_leg', 8]];
+/** The bone a cube follows: below the elbow or the knee (a glove, a boot) it is the lower half of the limb. */
+const limbOf = (c) => {
+  const part = c.part || 'body', bone = RIGGED.find(([name]) => name === part)[1], middle = (c.from[1] + c.to[1]) / 2;
+  return bone > 1 && middle < (bone < 6 ? -6 : -18) ? bone + 1 : bone;
+};
+const rigOf = (model) => Array.from({ length: 10 }, (_, bone) => ({ bone, cubes: model.cubes.filter((c) => limbOf(c) === bone) })).filter((r) => r.cubes.length).map((r) => ({ bone: r.bone, item: new Item(model, r.cubes) }));
 
 return class Figure {
   /** `load(id)` fetches an emote. The canvas is drawn only while it can be seen. */
@@ -1036,7 +1042,7 @@ return class Figure {
         if (o.model) {
           w.head = o.model.attach === 'head';
           w.glow = o.model.cubes.some((c) => (c.anim || []).includes('glow'));
-          if (slot === 'extra') w.rig = RIGGED.map(([name, bone]) => ({ bone, cubes: o.model.cubes.filter((c) => (c.part || 'body') === name) })).filter((r) => r.cubes.length).map((r) => ({ bone: r.bone, item: new Item(o.model, r.cubes) }));
+          if (['extra', 'body', 'hands', 'feet'].includes(slot)) w.rig = rigOf(o.model);
           else w.item = new Item(o.model);
           w.pet = w.rig?.find((r) => r.item.pet)?.item.pet || null;
         }

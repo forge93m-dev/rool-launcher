@@ -92,6 +92,8 @@ public class RoolMenuScreen extends Screen {
 	private final Map<String, ItemStack> stacks = new HashMap<>();
 	private final List<Hit> hits = new ArrayList<>();
 	private Hit dragging;
+	/** Where the mouse was at the last press or drag. */
+	private float pointerX;
 
 	public RoolMenuScreen(Screen parent) {
 		super(Component.literal("Rool Client"));
@@ -151,16 +153,33 @@ public class RoolMenuScreen extends Screen {
 		}
 	}
 
-	void debugScroll(int rows) {
-		this.cosScroll = rows;
+	void debugScroll(int cards) {
+		cosFlip(cards);
 	}
 
 	void debugHover(String id) {
 		this.debugHoverId = id;
 	}
 
+	/** Takes hold of the player on the Cosmetics page, moves the mouse this far and comes closer. */
+	void debugTurn(int by, int notches) {
+		for (Hit h : hits) {
+			if (h.drag && h.w == 200) {
+				h.action.accept(0);
+				dragging = h;
+				pointerX += by;
+				h.action.accept(0);
+				dragging = null;
+			}
+		}
+		CosmeticPreview.zoom(notches);
+	}
+
 	void debugCosmeticSlot(String slot) {
 		this.cosmeticSlot = slot;
+		cosAt.remove(slot);
+		cosStripTo = -1f;
+		CosmeticPreview.face(slot);
 	}
 
 	/** Used by the developer self-test to show a specific page. */
@@ -735,6 +754,7 @@ public class RoolMenuScreen extends Screen {
 			closeEmbedded();
 			open = null;
 			tab = 1;
+			CosmeticPreview.face(cosmeticSlot);
 		}, null);
 		navEntry(g, px, bottom, "Settings", 6, tab == 3, mx, my, dt, () -> tab = 3, null);
 		if (navTargetY >= 0) {
@@ -751,7 +771,7 @@ public class RoolMenuScreen extends Screen {
 		Icons.draw(g, "close", closeX + 6, py + 14, 10, c(mix(MUTED, TEXT, closeT)));
 		click(new Hit(closeX, py + 8, 22, 22, false, v -> this.onClose()));
 
-		if (tab != 0) {
+		if (tab != 0 && tab != 1) { // on the Cosmetics page the kinds are there
 			headerSearch(g, closeX, py, mx, my, dt);
 		}
 
@@ -1045,7 +1065,10 @@ public class RoolMenuScreen extends Screen {
 			click(new Hit(bx, lowY, lowW, lowH, false, v -> {
 				switch (index) {
 					case 0 -> tab = 5;
-					case 1 -> tab = 1;
+					case 1 -> {
+						tab = 1;
+						CosmeticPreview.face(cosmeticSlot);
+					}
 					default -> this.minecraft.setScreenAndShow(new RoolHudEditorScreen(this));
 				}
 			}));
@@ -2043,10 +2066,8 @@ public class RoolMenuScreen extends Screen {
 
 	/* ------------------------------------------------------------ other tabs */
 
-	private String cosmeticSlot = "cape";
+	private String cosmeticSlot = "set";
 
-	private int cosScroll;
-	private float cosScrollShown;
 
 	// Cosmetics is a page of its own, laid out like the Wardrobe: glass panels, white pills, the player on the left.
 	private static final int COS_GLASS = 0x940E121E;
@@ -2091,154 +2112,365 @@ public class RoolMenuScreen extends Screen {
 		}
 	}
 
-	private void drawCosmetics(GuiGraphicsExtractor g, int px, int py, int pw, int ph, int mx, int my, float dt) {
-		int cx = px + SIDEBAR + 14;
-		int cw = pw - SIDEBAR - 28;
-		bold(g, "Cosmetics", cx + 2, py + 11, TEXT);
-		text(g, "Seen by everyone on Rool Client", cx + 2, py + 23, MUTED);
+	/** One card of the Cosmetics page: what it puts on, slot -> id. */
+	private record CosCard(String key, String name, String note, java.util.Map<String, String> wear) {
+		boolean worn(String player) {
+			for (var e : wear.entrySet()) {
+				if (!e.getValue().equals(CapeStore.wornBy(player, e.getKey()))) {
+					return false;
+				}
+			}
+			return !wear.isEmpty();
+		}
 
-		int top = py + 42;
-		int bottom = py + ph - 8;
-		int lw = Math.min(170, (int) (cw * 0.31f));
-		rise(g, 0);
-		glassCard(g, cx, top, lw, bottom - top);
-		settle(g);
-		int rx = cx + lw + 8;
-		int rw = cw - lw - 8;
-		rise(g, 1);
-		glassCard(g, rx, top, rw, bottom - top);
-		settle(g);
+		/** An outfit has something on the back, and a cape would hang through it. */
+		java.util.Map<String, String> putOn() {
+			java.util.Map<String, String> m = new java.util.LinkedHashMap<>(wear);
+			if (wear.size() > 1 && wear.containsKey("wings")) {
+				m.put("cape", null);
+			}
+			return m;
+		}
+
+		java.util.Map<String, String> takeOff() {
+			java.util.Map<String, String> m = new java.util.LinkedHashMap<>();
+			wear.keySet().forEach(slot -> m.put(slot, null));
+			return m;
+		}
+	}
+
+	/** Which card each kind is at, how far the row of cards is scrolled, and the last flip through them (its direction and time). */
+	private final Map<String, Integer> cosAt = new HashMap<>();
+	private float cosStrip;
+	private float cosStripTo;
+	private int cosFlip;
+	private long cosFlipAt;
+	private int cosCount;
+	private float cosGrab;
+	private float cosGrabYaw;
+	private static net.minecraft.resources.Identifier glow;
+
+	private static final String[][] COS_KINDS = {{"set", "Sets"}, {"hat", "Hat"}, {"face", "Face"}, {"body", "Body"}, {"hands", "Hands"}, {"wings", "Back"}, {"cape", "Cape"}, {"feet", "Feet"}, {"extra", "Extra"}};
+
+	private void cosFlip(int by) {
+		if (cosCount > 1) {
+			cosAt.merge(cosmeticSlot, by, (old, d) -> Math.floorMod(old + d, cosCount));
+			cosFlip = by;
+			cosFlipAt = System.nanoTime();
+			cosStripTo = -1f; // brings the card into sight
+		}
+	}
+
+	/** The kinds the server has something of (all of them until it has answered). */
+	private java.util.List<String[]> cosKinds() {
+		java.util.List<String[]> kinds = new java.util.ArrayList<>();
+		for (String[] k : COS_KINDS) {
+			if (CapeStore.catalog().isEmpty() || (k[0].equals("set") ? !CapeStore.sets().isEmpty() : CapeStore.catalog().stream().anyMatch(i -> i.type().equals(k[0])))) {
+				kinds.add(k);
+			}
+		}
+		return kinds;
+	}
+
+	private java.util.List<CosCard> cosCards() {
+		java.util.List<CosCard> items = new java.util.ArrayList<>();
+		if (cosmeticSlot.equals("set")) {
+			for (var set : CapeStore.sets().entrySet()) {
+				java.util.Map<String, String> wear = new java.util.LinkedHashMap<>();
+				for (CapeStore.Item item : set.getValue()) {
+					wear.putIfAbsent(item.type(), item.id());
+				}
+				items.add(new CosCard("set:" + set.getKey(), set.getKey(), wear.size() + " items", wear));
+			}
+		} else {
+			for (CapeStore.Item item : CapeStore.catalog()) {
+				if (item.type().equals(cosmeticSlot)) {
+					items.add(new CosCard(item.id(), item.name(), item.set() == null ? "" : item.set() + " set", java.util.Map.of(cosmeticSlot, item.id())));
+				}
+			}
+		}
+		return items;
+	}
+
+	/** A finished picture as large as its place; while it is being painted nothing is there yet. */
+	private void cosPicture(GuiGraphicsExtractor g, net.minecraft.resources.Identifier picture, String key, int x, int y, int w, int h, float strength, float dt) {
+		float there = anim("cosi:" + key, picture == null ? 0f : 1f, dt, 10f);
+		if (picture != null && c(0xFFFFFFFF) >>> 24 > 3) {
+			Compat.blit(g, picture, x, y, 0f, 0f, w, h, 1, 1, 1, 1, c((int) (255 * strength * there) << 24 | 0xFFFFFF));
+		}
+	}
+
+	/** One player in the middle of a stage, the neighbouring choices at the sides, and all of them in a row below. */
+	private void drawCosmetics(GuiGraphicsExtractor g, int px, int py, int pw, int ph, int mx, int my, float dt) {
+		int left = px + SIDEBAR + 2;
+		int width = pw - SIDEBAR - 2;
+		int mid = left + width / 2;
+		int bottom = py + ph;
+		bold(g, "Cosmetics", left + 14, py + 11, TEXT);
+		text(g, "Seen by everyone on Rool Client", left + 14, py + 23, MUTED);
 		if (!CapeStore.enabled()) {
-			text(g, "Start the game from Rool Launcher to see and share cosmetics.", rx + 14, top + 14, COS_MUTED);
+			text(g, "Start the game from Rool Launcher to see and share cosmetics.", left + 14, py + 50, COS_MUTED);
 			return;
 		}
 		CapeStore.loadCatalog();
+		String me = this.minecraft.getUser().getName();
+		boolean canChoose = CapeStore.canChoose() && !CapeStore.refused();
+		int stripH = 88;
+		int stripY = bottom - stripH;
+		int rowY = stripY - 28;
+		int pixels = pixelsPerUnit();
 
-		// one pill per kind
-		String[][] kinds = {{"cape", "Capes"}, {"wings", "Wings"}, {"hat", "Hats"}, {"extra", "Extras"}};
-		round(g, rx + 10, top + 8, rw - 20, 22, COS_CARD, 11);
-		int kw = (rw - 24) / kinds.length;
-		int kx = rx + 12;
+		java.util.List<String[]> kinds = cosKinds();
+		if (!kinds.isEmpty() && kinds.stream().noneMatch(k -> k[0].equals(cosmeticSlot))) {
+			cosmeticSlot = kinds.get(0)[0];
+			CosmeticPreview.face(cosmeticSlot);
+		}
+		java.util.List<CosCard> items = cosCards();
+		cosCount = items.size();
+		int worn = -1;
+		for (int i = 0; i < items.size(); i++) {
+			if (items.get(i).worn(me)) {
+				worn = i;
+			}
+			if (items.get(i).key().equals(debugHoverId)) {
+				cosAt.put(cosmeticSlot, i);
+			}
+		}
+		if (cosCount > 0) {
+			cosAt.putIfAbsent(cosmeticSlot, Math.max(0, worn));
+		}
+		int at = cosCount == 0 ? 0 : Math.min(cosCount - 1, cosAt.get(cosmeticSlot));
+		CosCard now = cosCount == 0 ? null : items.get(at);
+
+		// ---- light behind the player
+		if (glow == null) {
+			int[] light = new int[64 * 64];
+			for (int i = 0; i < light.length; i++) {
+				float far = (float) Math.hypot(i % 64 - 31.5, i / 64 - 31.5) / 31.5f;
+				float l = Math.max(0f, 1f - far);
+				light[i] = (int) (255 * l * l * (3 - 2 * l)) << 24 | 0xFFFFFF;
+			}
+			glow = Painter.upload(light, 64, 64);
+		}
+		int glowW = Math.min(width - 20, 420);
+		int glowH = stripY - py - 10;
+		Compat.blit(g, glow, mid - glowW / 2, py + 5, 0f, 0f, glowW, glowH, 1, 1, 1, 1, c(0x55000000 | Theme.accent() & 0xFFFFFF));
+
+		// ---- the neighbours, finished pictures
+		float flip = 1f - easeOut((System.nanoTime() - cosFlipAt) / 1e9f / 0.32f);
+		boolean behind = cosmeticSlot.equals("wings") || cosmeticSlot.equals("cape");
+		int figureH = stripY - py + 24;
+		int sideH = Math.min(232, stripY - py - 74);
+		int sideW = Math.min(180, (width - 210) / 2);
+		int sideY = py + 40 + (stripY - py - 74 - sideH) / 2;
+		boolean ready = openE > 0.95f;
+		if (cosCount > 1 && sideH > 60) {
+			for (int side = -1; side <= 1; side += 2) {
+				if (cosCount == 2 && side < 0) {
+					continue;
+				}
+				CosCard card = items.get(Math.floorMod(at + side, cosCount));
+				int x = side < 0 ? left + 22 : left + width - 22 - sideW;
+				boolean over = ready && inside(mx, my, x, sideY, sideW, sideH + 14);
+				float ht = anim("cosn:" + side, over ? 1f : 0f, dt, 10f);
+				int shift = Math.round(cosFlip * flip * 46);
+				int up = Math.round(ht * 3);
+				if (ready) {
+					var picture = CosmeticPreview.outfit(CosmeticPreview.wearing(card.putOn()), sideW * pixels, sideH * pixels,
+						new Painter.View(17.5f, 23f, behind ? (float) Math.PI - 0.3f : 0.25f));
+					cosPicture(g, picture, side + card.key(), x + shift, sideY - up, sideW, sideH, (0.45f + 0.5f * ht) * (1f - 0.6f * flip), dt);
+				}
+				centered(g, fit(card.name(), sideW), x + sideW / 2 + shift, sideY + sideH + 2 - up, mix(0xFF7F889C, 0xFFFFFFFF, ht));
+				final int by = side;
+				click(new Hit(x, sideY, sideW, sideH + 14, false, v -> cosFlip(by)));
+			}
+		}
+
+		// ---- the player itself, wearing what the row is at
+		int figureW = CosmeticPreview.close() ? width - 4 : Math.min(300, width - 40); // from close by it needs the whole stage
+		int figureY = py + 2;
+		if (now != null || !CapeStore.catalog().isEmpty()) {
+			click(new Hit(mid - 100, py + 40, 200, rowY - py - 44, true, v -> {
+				if (dragging == null) { // just taken hold of
+					cosGrab = pointerX;
+					cosGrabYaw = CosmeticPreview.turned();
+				} else {
+					CosmeticPreview.turn(cosGrabYaw + (pointerX - cosGrab) * 0.025f);
+				}
+			}));
+		}
+		if (ready && figureH > 60) {
+			int[] r = onScreen(g, mid - figureW / 2, figureY, mid + figureW / 2, figureY + figureH);
+			plainPose(g);
+			CosmeticPreview.live(g, r[0], r[1], r[2], r[3], new Painter.View(17f, 26.5f, 0.3f), now == null || worn == at ? java.util.Map.of() : now.putOn(), true,
+				(mx - mid) / (float) figureH, (my - figureY - figureH * 0.27f) / figureH, modelScale(), pixels / (Compat.SKIN_FOLLOWS_POSE ? 1f : norm()));
+			g.pose().popMatrix();
+		}
+
+		// ---- kinds, one pill each; a dot under those that are worn
+		int pad = 8;
+		int kindsW = 6;
+		for (String[] k : kinds) {
+			kindsW += Ui.widthBold(this.font, k[1]) + pad * 2;
+		}
+		int kx = Math.max(left + 90, px + pw - 44 - kindsW);
+		round(g, kx, py + 8, kindsW, 24, 0xCC080C18, 12);
+		Ui.fixedRing(g, kx, py + 8, kindsW, 24, 12, 1f, c(0x1AFFFFFF));
+		kx += 3;
 		for (String[] k : kinds) {
 			String slot = k[0];
+			int kw = Ui.widthBold(this.font, k[1]) + pad * 2;
 			boolean on = cosmeticSlot.equals(slot);
-			float t = anim("cosk:" + slot, on ? 1f : (inside(mx, my, kx, top + 10, kw, 18) ? 0.25f : 0f), dt, 12f);
-			round(g, kx, top + 10, kw, 18, mix(0x00FFFFFF, 0xFFFFFFFF, t), 9);
-			bold(g, k[1], kx + kw / 2 - Ui.widthBold(this.font, k[1]) / 2, top + 15, on ? COS_INK : COS_MUTED);
-			click(new Hit(kx, top + 10, kw, 18, false, v -> {
-				cosmeticSlot = slot;
-				cosScroll = 0;
+			float t = anim("cosk:" + slot, on ? 1f : inside(mx, my, kx, py + 11, kw, 18) ? 0.12f : 0f, dt, 12f);
+			round(g, kx, py + 11, kw, 18, mix(0x00FFFFFF, 0xFFFFFFFF, t), 9);
+			bold(g, k[1], kx + pad, py + 16, on ? COS_INK : 0xFFC3CADB);
+			if (CapeStore.wornBy(me, slot) != null) {
+				round(g, kx + kw / 2f - 1, py + 26, 2, 2, Theme.accent(), 1);
+			}
+			click(new Hit(kx, py + 11, kw, 18, false, v -> {
+				if (!cosmeticSlot.equals(slot)) {
+					cosmeticSlot = slot;
+					cosAt.remove(slot); // opens at what is worn
+					cosStripTo = -1f;
+					CosmeticPreview.face(slot);
+				}
 			}));
 			kx += kw;
 		}
 
-		String mine = CapeStore.wornBy(this.minecraft.getUser().getName(), cosmeticSlot);
-		boolean canChoose = CapeStore.canChoose();
-		java.util.List<CapeStore.Item> items = new java.util.ArrayList<>();
-		for (CapeStore.Item item : CapeStore.catalog()) {
-			if (item.type().equals(cosmeticSlot)) {
-				items.add(item);
+		// ---- arrows
+		if (cosCount > 1) {
+			for (int side = -1; side <= 1; side += 2) {
+				int x = side < 0 ? left + 10 : left + width - 38;
+				int y = sideY + sideH / 2 - 14;
+				float t = anim("cosa:" + side, inside(mx, my, x, y, 28, 28) ? 1f : 0f, dt, 12f);
+				Ui.circle(g, x + 14, y + 14, 14, c(mix(0x33FFFFFF, 0xFFFFFFFF, t)));
+				String arrow = side < 0 ? "<" : ">";
+				bold(g, arrow, x + 14 - Ui.widthBold(this.font, arrow) / 2, y + 10, t > 0.5f ? COS_INK : 0xFFFFFFFF);
+				final int by = side;
+				click(new Hit(x, y, 28, 28, false, v -> cosFlip(by)));
 			}
 		}
 
-		// right: the things to wear, each shown on its own
-		int gridX = rx + 12;
-		int gridY = top + 38;
-		int gridW = rw - 24;
-		int areaBottom = bottom - 8;
-		int gap = 8;
-		int cols = Math.max(2, Math.min(4, (gridW + gap) / 84));
-		int tileW = (gridW - gap * (cols - 1)) / cols;
-		int tileH = 100;
-		int rows = (items.size() + cols - 1) / cols;
-		int visibleRows = Math.max(1, (areaBottom - gridY + gap) / (tileH + gap));
-		cosScroll = Math.max(0, Math.min(cosScroll, Math.max(0, rows - visibleRows)));
-		cosScrollShown += (cosScroll - cosScrollShown) * Math.min(1f, dt * 14f);
-		int clipTop = gridY - 2;
-		boolean models = openE > 0.95f;
-		String hovered = null;
-		String hoveredName = null;
-		if (items.isEmpty()) {
-			text(g, CapeStore.catalog().isEmpty() ? "Loading..." : "Nothing here yet.", gridX, gridY + 4, COS_MUTED);
+		// ---- what the player does
+		int bx = left + 12;
+		String[] moves = {"Stand", "Walk", "Sneak", "Dance"};
+		int count = CosmeticPreview.dance() == null ? 3 : 4;
+		int barW = 6;
+		for (int i = 0; i < count; i++) {
+			barW += Ui.widthBold(this.font, moves[i]) + 12;
 		}
-		g.enableScissor(gridX - 2, clipTop, gridX + gridW + 2, areaBottom);
+		round(g, bx, rowY, barW, 22, 0xCC080C18, 11);
+		Ui.fixedRing(g, bx, rowY, barW, 22, 11, 1f, c(0x1AFFFFFF));
+		bx += 3;
+		for (int i = 0; i < count; i++) {
+			CosmeticPreview.Move move = CosmeticPreview.Move.values()[i];
+			int w = Ui.widthBold(this.font, moves[i]) + 12;
+			boolean on = CosmeticPreview.move == move;
+			float t = anim("cosm:" + i, on ? 1f : inside(mx, my, bx, rowY + 3, w, 16) ? 0.12f : 0f, dt, 12f);
+			round(g, bx, rowY + 3, w, 16, mix(0x00FFFFFF, 0xFFFFFFFF, t), 8);
+			bold(g, moves[i], bx + 6, rowY + 7, on ? COS_INK : 0xFFC3CADB);
+			click(new Hit(bx, rowY + 3, w, 16, false, v -> CosmeticPreview.move = move));
+			bx += w;
+		}
+
+		// ---- its name and the button that puts it on
+		if (now != null) {
+			boolean on = worn == at;
+			String name = fit(now.name(), 110);
+			int nameW = Ui.widthBold(this.font, name);
+			int noteW = now.note().isEmpty() ? 0 : tw(now.note()) + 6;
+			String button = on ? "Take off" : "Wear";
+			int buttonW = canChoose ? 62 : 0;
+			int titleW = nameW + noteW + 18;
+			int x = Math.max(bx + 10, mid - (titleW + buttonW + 6) / 2);
+			round(g, x, rowY, titleW, 22, 0xE6080C18, 11);
+			bold(g, name, x + 9, rowY + 7, 0xFFFFFFFF);
+			if (noteW > 0) {
+				text(g, now.note(), x + 9 + nameW + 6, rowY + 7, COS_MUTED);
+			}
+			if (canChoose) {
+				CosCard card = now;
+				cosPill(g, x + titleW + 6, rowY, buttonW, 22, button, !on, "wear", mx, my, dt, () -> CapeStore.choose(on ? card.takeOff() : card.putOn()));
+			} else {
+				text(g, CapeStore.refused() ? "Somebody else owns this nickname" : "Open from the launcher", x + titleW + 8, rowY + 7, COS_MUTED);
+			}
+		}
+		boolean anything = false;
+		for (String slot : CapeStore.SLOTS) {
+			anything |= CapeStore.wornBy(me, slot) != null;
+		}
+		if (canChoose && anything) {
+			cosPill(g, left + width - 92, rowY, 80, 22, "Take all off", false, "alloff", mx, my, dt, () -> {
+				java.util.Map<String, String> none = new java.util.HashMap<>();
+				CapeStore.SLOTS.stream().filter(slot -> CapeStore.wornBy(me, slot) != null).forEach(slot -> none.put(slot, null));
+				CapeStore.choose(none);
+			});
+		}
+
+		// ---- the row of all of them
+		round(g, left + 1, stripY, width - 2, stripH - 1, 0x99080C18, 13);
+		if (items.isEmpty()) {
+			text(g, CapeStore.catalog().isEmpty() ? "Loading..." : "Nothing here yet.", left + 14, stripY + 14, COS_MUTED);
+			return;
+		}
+		int cardW = 57;
+		int cardH = 71;
+		int step = cardW + 5;
+		int stripX = left + 11;
+		int stripW = width - 22;
+		float most = Math.max(0, items.size() * step - 5 - stripW);
+		if (cosStripTo < 0) {
+			cosStripTo = at * step + cardW / 2f - stripW / 2f;
+		}
+		cosStripTo = Math.max(0, Math.min(most, cosStripTo));
+		cosStrip += (cosStripTo - cosStrip) * Math.min(1f, dt * 12f);
+		cosStrip = Math.max(0, Math.min(most, cosStrip));
+		g.enableScissor(stripX - 2, stripY, stripX + stripW + 2, bottom);
 		for (int i = 0; i < items.size(); i++) {
-			CapeStore.Item item = items.get(i);
-			String id = item.id();
-			float rowPos = i / cols - cosScrollShown;
-			if (rowPos < -1 || rowPos > visibleRows + 0.2f) {
+			int x = stripX + i * step - Math.round(cosStrip);
+			if (x + cardW < stripX || x > stripX + stripW) {
 				continue;
 			}
-			int x = gridX + (i % cols) * (tileW + gap);
-			int ty = gridY + Math.round(rowPos * (tileH + gap));
-			boolean worn = java.util.Objects.equals(id, mine);
-			boolean hover = canChoose && ((inside(mx, my, x, ty, tileW, tileH) && my >= clipTop && my < areaBottom) || id.equals(debugHoverId));
-			if (hover) {
-				hovered = id;
-				hoveredName = item.name();
+			CosCard card = items.get(i);
+			int y = stripY + 6;
+			boolean here = i == at;
+			boolean over = inside(mx, my, x, y, cardW, cardH) && mx >= stripX && mx < stripX + stripW;
+			float t = anim("cosc:" + card.key(), here ? 1f : over ? 0.6f : 0f, dt, 12f);
+			round(g, x, y, cardW, cardH, mix(0xB3111930, 0xFF24304F, t), 9);
+			Ui.fixedRing(g, x, y, cardW, cardH, 9, here ? 1.5f : 1f, c(here ? 0xFFFFFFFF : mix(0x14FFFFFF, 0x66FFFFFF, t)));
+			if (ready) {
+				int w = cardW - 4;
+				int h = 46;
+				var picture = cosmeticSlot.equals("set") ? CosmeticPreview.outfit(new java.util.ArrayList<>(card.wear().values()), w * pixels, h * pixels, null)
+					: CosmeticPreview.item(cosmeticSlot, card.key(), w * pixels, h * pixels);
+				cosPicture(g, picture, card.key(), x + 2, y + 3, w, h, 1f, dt);
 			}
-			float ht = anim("cos:" + cosmeticSlot + ":" + id, hover ? 1f : 0f, dt, 12f);
-			int yy = ty - Math.round(ht * 2);
-			round(g, x, yy, tileW, tileH, mix(COS_CARD, COS_CARD_HOVER, Math.max(ht, worn ? 1f : 0f)), 10);
-			Ui.fixedRing(g, x, yy, tileW, tileH, 10, worn ? 1.5f : 1f, c(worn ? 0xFFFFFFFF : mix(0x14FFFFFF, 0x66FFFFFF, ht)));
-			var tex = CapeStore.textureFor(id);
-			if (tex != null && models) {
-				int[] r = onScreen(g, x + 6, yy + 4, x + tileW - 6, yy + tileH - 28);
-				plainPose(g);
-				CosmeticPreview.item(g, cosmeticSlot, id, tex.texturePath(), r[0], r[1], r[2], r[3], modelScale());
-				g.pose().popMatrix();
+			String label = fit(card.name(), cardW - 6);
+			centered(g, label, x + cardW / 2, y + 49, 0xFFFFFFFF);
+			if (i == worn) {
+				centered(g, "Wearing", x + cardW / 2, y + 58, Theme.accent());
 			}
-			String label = fit(item.name(), tileW - 10);
-			bold(g, label, x + tileW / 2 - Ui.widthBold(this.font, label) / 2, yy + tileH - 24, 0xFFFFFFFF);
-			String sub = worn ? "Wearing" : "Wear";
-			text(g, sub, x + tileW / 2 - tw(sub) / 2, yy + tileH - 12, worn ? Theme.accent() : COS_MUTED);
-			if (canChoose) {
-				final String slot = cosmeticSlot;
-				Hit hit = click(new Hit(x, yy, tileW, tileH, false, v -> CapeStore.choose(slot, id)));
-				hit.clipTop = clipTop;
-				hit.clipBottom = areaBottom;
+			final int n = i;
+			int x0 = Math.max(x, stripX);
+			int x1 = Math.min(x + cardW, stripX + stripW);
+			if (x1 > x0) {
+				click(new Hit(x0, y, x1 - x0, cardH, false, v -> {
+					cosFlip = Integer.signum(n - cosAt.getOrDefault(cosmeticSlot, 0));
+					cosFlipAt = System.nanoTime();
+					cosAt.put(cosmeticSlot, n);
+				}));
 			}
 		}
 		g.disableScissor();
-		if (rows > visibleRows) {
-			int trackH = areaBottom - clipTop;
-			int barH = Math.max(14, trackH * visibleRows / rows);
-			int barY = clipTop + (int) ((trackH - barH) * cosScrollShown / Math.max(1, rows - visibleRows));
-			round(g, gridX + gridW + 4, barY, 3, barH, 0x66FFFFFF, 1.5f);
+		if (most > 0) {
+			float barLen = stripW * stripW / (stripW + most);
+			round(g, stripX + (stripW - barLen) * cosStrip / most, bottom - 6, barLen, 2, 0x66FFFFFF, 1);
 		}
-
-		// left: the player wearing it, with what the mouse points at tried on
-		int areaTop = top + 8;
-		int areaEnd = bottom - 60;
-		int figureH = Math.min(areaEnd - areaTop, Math.round((lw - 20) * 1.5f));
-		int figureY = areaTop + (areaEnd - areaTop - figureH) / 2;
-		if (models && figureH > 20 && !Compat.MODELS_IN_MENUS) {
-			profileFigure(g, cx + lw / 2, figureY + figureH / 2, Math.max(1, figureH / 40));
-		} else if (models && figureH > 20) {
-			int[] r = onScreen(g, cx + 10, figureY, cx + lw - 10, figureY + figureH);
-			plainPose(g);
-			CosmeticPreview.outfit(g, r[0], r[1], r[2], r[3], cosmeticSlot, hovered != null ? hovered : mine, modelScale());
-			g.pose().popMatrix();
-		}
-		String wearing = hoveredName;
-		if (wearing == null) {
-			wearing = "Nothing on";
-			for (CapeStore.Item item : items) {
-				if (item.id().equals(mine)) {
-					wearing = item.name();
-				}
-			}
-		}
-		wearing = fit(wearing, lw - 16);
-		bold(g, wearing, cx + lw / 2 - Ui.widthBold(this.font, wearing) / 2, bottom - 50, 0xFFFFFFFF);
-		if (canChoose && mine != null && !CapeStore.refused()) {
-			final String offSlot = cosmeticSlot;
-			cosPill(g, cx + 30, bottom - 30, lw - 60, 20, "Take off", false, "off", mx, my, dt, () -> CapeStore.choose(offSlot, null));
-		} else {
-			String note = CapeStore.refused() ? "Somebody else owns this nickname" : canChoose ? "Click one to wear it" : "Open from the launcher";
-			text(g, note, cx + lw / 2 - tw(note) / 2, bottom - 26, COS_MUTED);
-		}
+		cosStripTop = stripY;
 	}
+
+	private int cosStripTop;
 
 	/* --------------------------------------------------------------- profile */
 
@@ -2261,13 +2493,12 @@ public class RoolMenuScreen extends Screen {
 		int figureY = top + 4 + (bottom - top - footH - 8 - figureH) / 2;
 		round(g, cx + 24, figureY + figureH - 14, lw - 48, 12, 0x30000000, 6);
 		if (figureH > 30) {
-			if (Compat.MODELS_IN_MENUS) {
+			{
 				int[] r = onScreen(g, cx + 6, figureY, cx + lw - 6, figureY + figureH);
 				plainPose(g);
-				CosmeticPreview.outfit(g, r[0], r[1], r[2], r[3], null, null, modelScale());
+				CosmeticPreview.live(g, r[0], r[1], r[2], r[3], new Painter.View(17f, 21f, 0.3f), java.util.Map.of(), false,
+					(mx - cx - lw / 2f) / figureH, (my - figureY - figureH * 0.25f) / figureH, modelScale(), pixelsPerUnit() / (Compat.SKIN_FOLLOWS_POSE ? 1f : norm()));
 				g.pose().popMatrix();
-			} else {
-				profileFigure(g, cx + lw / 2, figureY + figureH / 2, Math.max(1, figureH / 36));
 			}
 		}
 		bold(g, fit(name, lw - 16), cx + lw / 2 - Ui.widthBold(this.font, fit(name, lw - 16)) / 2, bottom - footH + 8, TEXT);
@@ -2396,17 +2627,6 @@ public class RoolMenuScreen extends Screen {
 		settle(g);
 	}
 
-	/** The standing figure from the skin picture, for versions that cannot draw the 3D one here. */
-	private void profileFigure(GuiGraphicsExtractor g, int midX, int midY, int s) {
-		var tex = CosmeticPreview.skinTexture();
-		int x = midX - 8 * s;
-		int y = midY - 16 * s;
-		int[][] parts = {{4, 0, 8, 8, 8, 8}, {4, 0, 40, 8, 8, 8}, {4, 8, 20, 20, 8, 12}, {4, 8, 20, 36, 8, 12}, {0, 8, 44, 20, 4, 12}, {12, 8, 36, 52, 4, 12}, {4, 20, 4, 20, 4, 12}, {8, 20, 20, 52, 4, 12}};
-		for (int[] p : parts) {
-			Compat.blit(g, tex, x + p[0] * s, y + p[1] * s, (float) p[2], (float) p[3], p[4] * s, p[5] * s, p[4], p[5], 64, 64, c(0xFFFFFFFF));
-		}
-	}
-
 	private void drawAbout(GuiGraphicsExtractor g, int cx, int cy, int cw) {
 		bold(g, "Rool Client", cx, cy, TEXT);
 		UpdateNotice.check();
@@ -2462,6 +2682,7 @@ public class RoolMenuScreen extends Screen {
 				Hit h = hits.get(i);
 				if (h.contains(event.x(), event.y())) {
 					playClick();
+					pointerX = (float) event.x();
 					h.action.accept(h.fraction(event.x()));
 					if (h.drag) {
 						dragging = h;
@@ -2481,6 +2702,7 @@ public class RoolMenuScreen extends Screen {
 			return embedded.mouseDragged(toEmbedded(event), dragX / n, dragY / n);
 		}
 		if (dragging != null) {
+			pointerX = (float) event.x();
 			dragging.action.accept(dragging.fraction(event.x()));
 			return true;
 		}
@@ -2509,7 +2731,11 @@ public class RoolMenuScreen extends Screen {
 			return embedded.mouseScrolled(mouseX - embX, mouseY - embY, scrollX, scrollY);
 		}
 		if (tab == 1) {
-			cosScroll = Math.max(0, cosScroll - (int) Math.signum(scrollY));
+			if (mouseY >= cosStripTop) {
+				cosStripTo = Math.max(0f, cosStripTo - (float) scrollY * 62f);
+			} else {
+				CosmeticPreview.zoom((float) scrollY);
+			}
 			return true;
 		}
 		if (tab == 0 && open != null) {
@@ -2545,6 +2771,10 @@ public class RoolMenuScreen extends Screen {
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		if (embedded != null && embedded.keyPressed(event)) {
+			return true;
+		}
+		if (tab == 1 && binding == null && !searchFocus && (event.key() == InputConstants.KEY_LEFT || event.key() == InputConstants.KEY_RIGHT)) {
+			cosFlip(event.key() == InputConstants.KEY_LEFT ? -1 : 1);
 			return true;
 		}
 		if (binding != null) {

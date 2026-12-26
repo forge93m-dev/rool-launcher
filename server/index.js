@@ -18,7 +18,9 @@ const DB_FILE = path.join(DATA_DIR, 'players.json');
 //   cape   64x32 (the layout Minecraft uses). Animated capes stack frames downwards: 64 x (32 * frames).
 //   wings  64x32, one picture for both wings.
 //   hat    64x32, a brim and a crown.
-const SLOTS = ['cape', 'wings', 'hat', 'extra'];
+const SLOTS = ['cape', 'wings', 'hat', 'face', 'body', 'hands', 'feet', 'extra'];
+// things that got a slot of their own later: old id -> the new one
+const MOVED = { 'm-shades': 'f-shades', 'x-scarf': 'b-scarf' };
 const mixc = (a, b, k) => [0, 1, 2].map((i) => Math.round(a[i] * (1 - k) + b[i] * k));
 const hsv = (h, s2, v) => {
   const f = (n) => { const k = (n + h * 6) % 6; return Math.round((v - v * s2 * Math.max(0, Math.min(k, 4 - k, 1))) * 255); };
@@ -222,7 +224,7 @@ function refreshModels() {
   modelItems = new Map();
   for (const it of items) {
     fs.writeFileSync(path.join(ASSET_DIR, it.id + '.png'), it.png);
-    modelItems.set(it.id, { name: it.name, type: it.type, model: it.model });
+    modelItems.set(it.id, { name: it.name, type: it.type, set: it.set, model: it.model });
     itemType.set(it.id, it.type);
   }
   modelProblems = problems;
@@ -231,7 +233,7 @@ function refreshModels() {
 refreshModels();
 const fullCatalog = () => {
   refreshModels();
-  return [...builtIn, ...[...modelItems].map(([id, m]) => ({ id, name: m.name, type: m.type, model: true }))];
+  return [...builtIn, ...[...modelItems].map(([id, m]) => ({ id, name: m.name, type: m.type, ...(m.set ? { set: m.set } : {}), model: true }))];
 };
 
 /* -------------------------------------------------------------- updates */
@@ -272,10 +274,11 @@ const accounts = require('./accounts')(DATA_DIR);
 const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
 const validName = (n) => typeof n === 'string' && /^[A-Za-z0-9_]{3,16}$/.test(n);
 
-/** What a player wears, as {cape, wings, hat, extra}. Players saved before slots existed had a single cape. */
+/** What a player wears, as {slot: id} (see SLOTS). Players saved before slots existed had a single cape. */
 function worn(p) {
   const w = { ...(p.worn || {}) };
   if (p.cosmetic && !w.cape) w.cape = p.cosmetic;
+  for (const id of Object.values(w)) if (MOVED[id] && !w[itemType.get(MOVED[id])]) w[itemType.get(MOVED[id])] = MOVED[id];
   for (const slot of SLOTS) if (!itemType.has(w[slot]) || itemType.get(w[slot]) !== slot) delete w[slot];
   return w;
 }
@@ -403,7 +406,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { state: 'free', names: accounts.namesOf(key) });
     }
 
-    // Sets what a name wears. {name, slot, id} changes one slot (id null takes it off); {name, worn: {cape, wings, hat, extra}}
+    // Sets what a name wears. {name, slot, id} changes one slot (id null takes it off); {name, worn: {slot: id, ...}}
     // sets everything in one request.
     if (req.method === 'PUT' && url.pathname === '/v1/me') {
       const body = await readJson(req);
